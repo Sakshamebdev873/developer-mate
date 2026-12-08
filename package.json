@@ -1,7 +1,6 @@
 {
-  "name": "chatgpt",
+  "name": "dev-mate",
   "version": "1.0.0",
-  "main": "index.js",
   "type": "module",
   "scripts": {
     "setup-project": "npm i && cd client && npm i",
@@ -12,22 +11,21 @@
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "description": "",
+  "description": "Dev Mate: AI coding mentor for beginners, powered by Gemini",
   "dependencies": {
+    "@google/genai": "^3.8.0",
     "bcrypt": "^5.1.1",
-    "cohere-ai": "^7.16.0",
     "concurrently": "^9.1.2",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
     "dotenv": "^16.5.0",
     "express": "^5.1.0",
-    "express-async-handler": "^1.2.0",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^8.3.0",
     "http-status-codes": "^2.3.0",
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.13.2",
     "morgan": "^1.10.0",
-    "nodemon": "^3.1.9",
-    "openai": "^4.93.0",
-    "uuid": "^11.1.0"
+    "nodemon": "^3.1.9"
   }
 }
