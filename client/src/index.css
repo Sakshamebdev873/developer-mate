@@ -1,42 +1,201 @@
 @import "tailwindcss";
-@import url('https://fonts.googleapis.com/css2?family=Open+Sans:ital,wght@0,300..800;1,300..800&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Lato:ital,wght@0,100;0,300;0,400;0,700;0,900;1,100;1,300;1,400;1,700;1,900&display=swap');
 
-*{
-    font-family: 'Lato';
-    /* background-color: black; */
+@theme {
+  --font-sans: "Schibsted Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Code", monospace;
+
+  --color-paper: #f6f8fc;
+  --color-sheet: #ffffff;
+  --color-grid: #e4e9f2;
+  --color-line: #d5dce8;
+  --color-ink: #17264a;
+  --color-ink-soft: #34446e;
+  --color-pencil: #66708a;
+  --color-marker: #ffe14d;
+  --color-marker-deep: #f5cf1d;
+  --color-marker-soft: #fff6c4;
+  --color-care: #2e7d6b;
+  --color-care-soft: #e3f2ee;
+  --color-alert: #b3261e;
+  --color-alert-soft: #fbe9e7;
+  --color-slate: #1c2232;
 }
-.color{
-    background-color: #333333 !important;
-}
-.color-3{
-    color: #333333 !important;
-}
-.color-2{
-background-color: #1f1f1f;
-}
-.color-1{
-    background-color: #4c4c4c;
-}
-.color-4{
-    background-color: white !important;
-}
-/* styles.css */
-.custom-scrollbar::-webkit-scrollbar {
-    width: 8px;
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
   }
-  
-  .custom-scrollbar::-webkit-scrollbar-track {
-    background: #333333;
-    border-radius: 10px;
+  body {
+    @apply bg-paper text-ink font-sans;
+    font-size: 16px;
+    line-height: 1.55;
   }
-  
-  .custom-scrollbar::-webkit-scrollbar-thumb {
-    background-color: #888;
-    border-radius: 10px;
+  ::selection {
+    background: var(--color-marker);
+    color: var(--color-ink);
   }
-  
-  .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-    background: #aaa;
+  :focus-visible {
+    outline: 2.5px solid var(--color-ink);
+    outline-offset: 2px;
+    border-radius: 6px;
   }
-  
+  button {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+}
+
+/* Graph-paper sheet, the app's ground. */
+@utility graph-paper {
+  background-color: var(--color-paper);
+  background-image:
+    linear-gradient(var(--color-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--color-grid) 1px, transparent 1px);
+  background-size: 24px 24px;
+  background-position: -1px -1px;
+}
+
+/* A swipe of yellow highlighter behind text. */
+@utility marker {
+  background: linear-gradient(
+    100deg,
+    transparent 0.2em,
+    var(--color-marker) 0.25em,
+    var(--color-marker) calc(100% - 0.25em),
+    transparent calc(100% - 0.2em)
+  );
+  background-size: 100% 62%;
+  background-position: 0 88%;
+  background-repeat: no-repeat;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  padding: 0 0.15em;
+}
+
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-[15px] font-semibold transition-colors disabled:opacity-50;
+}
+@utility btn-marker {
+  @apply btn bg-marker text-ink shadow-[inset_0_-3px_0_var(--color-marker-deep)] hover:bg-marker-deep;
+}
+@utility btn-ink {
+  @apply btn bg-ink text-paper hover:bg-ink-soft;
+}
+@utility btn-ghost {
+  @apply btn text-ink hover:bg-grid;
+}
+
+@utility field {
+  @apply w-full rounded-lg border border-line bg-sheet px-3.5 py-2.5 text-[15px] text-ink placeholder:text-pencil/70 transition-shadow focus:border-ink focus:outline-none focus:ring-2 focus:ring-marker;
+}
+
+@utility icon-btn {
+  @apply inline-flex size-8 items-center justify-center rounded-md text-pencil transition-colors hover:bg-grid hover:text-ink;
+}
+
+@utility thin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line) transparent;
+}
+
+/* Markdown in Dev Mate's replies. */
+.answer {
+  @apply text-[15.5px] leading-[1.7] text-ink;
+  overflow-wrap: anywhere;
+}
+.answer > * + * {
+  margin-top: 0.85em;
+}
+.answer h1,
+.answer h2,
+.answer h3,
+.answer h4 {
+  @apply font-bold tracking-tight text-ink;
+  line-height: 1.3;
+  margin-top: 1.4em;
+}
+.answer h1 { font-size: 1.35em; }
+.answer h2 { font-size: 1.2em; }
+.answer h3,
+.answer h4 { font-size: 1.05em; }
+.answer > :first-child {
+  margin-top: 0;
+}
+.answer ul,
+.answer ol {
+  padding-left: 1.4em;
+}
+.answer ul { list-style: disc; }
+.answer ol { list-style: decimal; }
+.answer li + li { margin-top: 0.3em; }
+.answer li::marker { color: var(--color-pencil); }
+.answer a {
+  @apply font-medium underline decoration-marker-deep decoration-2 underline-offset-2 hover:bg-marker-soft;
+}
+.answer strong { @apply font-bold; }
+.answer blockquote {
+  @apply border-l-4 border-marker pl-4 text-ink-soft;
+}
+.answer :not(pre) > code {
+  @apply rounded-[5px] bg-grid px-[0.35em] py-[0.1em] font-mono text-[0.86em] text-ink;
+}
+.answer table {
+  @apply block w-full overflow-x-auto border-collapse text-[0.94em];
+}
+.answer th,
+.answer td {
+  @apply border border-line px-3 py-1.5 text-left;
+}
+.answer th { @apply bg-paper font-semibold; }
+.answer hr { @apply border-line; }
+
+/* The hero's highlighted keyword inside code. */
+.code-mark {
+  background: linear-gradient(var(--color-marker), var(--color-marker)) no-repeat 0 0 / 100% 100%;
+  border-radius: 3px;
+  padding: 1px 3px;
+  margin: 0 -1px;
+  animation: code-mark-draw 600ms cubic-bezier(0.65, 0, 0.35, 1) 500ms both;
+}
+@keyframes code-mark-draw {
+  from { background-size: 0% 100%; }
+}
+
+/* No ligatures in code: beginners should see exactly what to type. */
+code, pre, kbd, .font-mono {
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0, "calt" 0;
+}
+
+/* Blinking caret while a reply streams in. */
+.caret::after,
+.is-streaming > :is(p, h1, h2, h3, h4, blockquote):last-child::after,
+.is-streaming > :is(ul, ol):last-child > li:last-child::after {
+  content: "";
+  display: inline-block;
+  width: 0.5em;
+  height: 1.05em;
+  margin-left: 2px;
+  vertical-align: -0.15em;
+  background: var(--color-ink);
+  animation: caret-blink 1s steps(2, start) infinite;
+}
+@keyframes caret-blink {
+  to { visibility: hidden; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .caret::after,
+.is-streaming > :is(p, h1, h2, h3, h4, blockquote):last-child::after,
+.is-streaming > :is(ul, ol):last-child > li:last-child::after { animation: none; }
+}

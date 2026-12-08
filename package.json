@@ -4,9 +4,11 @@
   "type": "module",
   "scripts": {
     "setup-project": "npm i && cd client && npm i",
-    "server": "nodemon server",
+    "server": "nodemon server.js --ignore client/",
     "client": "cd client && npm run dev",
-    "dev": "concurrently --kill-others-on-fail \" npm run server\" \" npm run client\""
+    "dev": "concurrently -n api,web -c blue,yellow --kill-others-on-fail \"npm run server\" \"npm run client\"",
+    "start": "node server.js",
+    "build": "cd client && npm install && npm run build"
   },
   "keywords": [],
   "author": "",
@@ -23,9 +25,12 @@
     "express-rate-limit": "^8.7.5",
     "helmet": "^8.3.0",
     "http-status-codes": "^2.3.0",
-    "jsonwebtoken": "^9.0.2",
+    "jose": "^6.3.0",
     "mongoose": "^8.13.2",
     "morgan": "^1.10.0",
     "nodemon": "^3.1.9"
+  },
+  "engines": {
+    "node": ">=20"
   }
 }

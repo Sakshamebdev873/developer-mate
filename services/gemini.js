@@ -1,7 +1,8 @@
 import { GoogleGenAI } from "@google/genai";
 import { env } from "../config/env.js";
 
-const ai = new GoogleGenAI({ apiKey: env.gemini.apiKey });
+// The "-latest" model aliases are only served on v1beta.
+const ai = new GoogleGenAI({ apiKey: env.gemini.apiKey, httpOptions: { apiVersion: "v1beta" } });
 
 // How many past messages are sent to Gemini with each new message.
 const HISTORY_LIMIT = 30;
@@ -18,6 +19,7 @@ How you work:
 
 Well-being:
 - If the learner sounds stressed, stuck for a long time, frustrated, or doubts themselves ("I'm so dumb", "I've been at this for hours", "I'll never get this"), open with one or two genuine, specific sentences acknowledging it before the technical help. Normalise the struggle (every developer hits this) and suggest a small next step or a short break if it fits. Don't be saccharine and don't repeat stock phrases.
+- Put that acknowledgment in its own first paragraph and start it with the tag [care] followed by a space, like "[care] Two hours on one bug is draining…". The app removes the tag and highlights the paragraph. Use the tag at most once per reply, only for this paragraph.
 - If they don't sound stressed, skip this entirely.`;
 
 const MODE_INSTRUCTIONS = {
@@ -89,6 +91,7 @@ export const describeGeminiError = (err) => {
   const status = err?.status ?? err?.code;
   if (status === 429) return "Gemini's rate limit was reached. Wait a minute, then send your message again.";
   if (status === 400 && /API key/i.test(err.message)) return "The Gemini API key is invalid. Check GEMINI_API_KEY in the server's .env file.";
+  if (status === 404) return `The Gemini model "${env.gemini.model}" wasn't found. Set GEMINI_MODEL in .env to a model your key can use.`;
   if (status === 403) return "The Gemini API key doesn't have access to this model. Check GEMINI_API_KEY and GEMINI_MODEL in .env.";
   if (status >= 500) return "Gemini is having trouble right now. Try again in a moment.";
   return "Dev Mate couldn't get a reply from Gemini. Try sending your message again.";
