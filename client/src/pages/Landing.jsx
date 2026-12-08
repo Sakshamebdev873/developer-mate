@@ -174,6 +174,7 @@ export default function Landing() {
                   </>
                 )}
               </div>
+              {!user && <p className="mt-3 text-[13px] text-muted">Free for people 18 and over.</p>}
               <dl className="mt-10 grid max-w-[470px] grid-cols-3 border-t border-line">
                 {FACTS.map(([term, value], i) => (
                   <div key={term} className={`pt-4 ${i ? "border-l border-line pl-4" : "pr-4"}`}>
@@ -252,6 +253,9 @@ export default function Landing() {
           <p>Answers come from Google Gemini and can be wrong. Run the code before you rely on it.</p>
           <p className="flex shrink-0 items-center gap-4">
             <span>© {new Date().getFullYear()} Dev Mate</span>
+            <Link to="/privacy" className="hover:text-text">
+              privacy
+            </Link>
             {!user && (
               <>
                 <Link to="/login" className="hover:text-text">

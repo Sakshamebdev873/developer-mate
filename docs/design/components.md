@@ -68,6 +68,7 @@ A `radiogroup` of four mono tabs: `mentor`, `debug`, `explain`, `review`.
 - Blockquote: 1px `line-strong` border on all sides, `surface` bg, padding `10px 14px`. (Not a coloured left bar.)
 - Tables: 1px `line` borders, header row `surface` bg, overflow-x scroll wrapper.
 - Care line: when Dev Mate acknowledges how the person feels, render that paragraph as `care` text on `care-soft`, `radius`, padding `8px 12px`. Use it at most once per reply.
+  - How it's found: the system prompt (`services/gemini.js`, well-being rules) asks Gemini to start that paragraph with `[care] `. `client/src/lib/care.js` splits it off, hides the tag (also while it is still streaming in), and `Message.jsx` renders it as `.care-line`. The copy button copies the reply without the tag. Replies without the tag render as normal Markdown.
 - Streaming: the amber block caret follows the last text node (existing `.is-streaming` selectors; swap the caret colour).
 
 ## Code block — `components/chat/CodeBlock.jsx`
@@ -108,7 +109,7 @@ A `radiogroup` of four mono tabs: `mentor`, `debug`, `explain`, `review`.
 ## Alerts
 
 - Inline error (form, chat): `alert-soft` bg, 1px border `rgba(242,139,130,0.3)`, `radius`, padding `10px 14px`, 14–15px `alert` text, `role="alert"`. Optional ghost "Try again" with a rotate icon on the right.
-- Confirmations: today these use `window.confirm` and `window.alert`. Replace them with a small dialog: `surface`, `radius-lg`, 400px max, title in JetBrains Mono 18px, body `text-soft`, buttons right-aligned (Secondary "Cancel", Danger-filled "Delete" = `alert` bg with `#0F0F0E` text). Focus goes to Cancel on open.
+- Confirmations (`components/ConfirmDialog.jsx`, the `useConfirm()` hook; replaced `window.confirm` and `window.alert`): a small native `<dialog>`: `surface`, `radius-lg`, 400px max, title in JetBrains Mono 18px, body `text-soft`, buttons right-aligned (Secondary "Cancel", Danger-filled "Delete" = `alert` bg with `#0F0F0E` text). Focus goes to Cancel on open.
 
 ## Skeletons
 

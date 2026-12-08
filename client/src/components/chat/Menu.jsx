@@ -62,11 +62,11 @@ export default function Menu({ trigger, items, align = "right", placement = "bel
           ref={menuRef}
           role="menu"
           onKeyDown={onMenuKey}
-          className={`absolute z-30 min-w-44 rounded-lg border border-line-strong bg-surface p-1 shadow-[0_12px_32px_-12px_rgba(0,0,0,0.6)] ${
+          className={`absolute z-30 ${items.some((i) => i?.description) ? "w-72" : "min-w-44"} max-w-[calc(100vw-2rem)] rounded-lg border border-line-strong bg-surface p-1 shadow-[0_12px_32px_-12px_rgba(0,0,0,0.6)] ${
             align === "right" ? "right-0" : "left-0"
           } ${placement === "above" ? "bottom-full mb-1.5" : "top-full mt-1"}`}
         >
-          {items.filter(Boolean).map(({ label, icon: Icon, onSelect, danger }) => (
+          {items.filter(Boolean).map(({ label, description, icon: Icon, onSelect, danger }) => (
             <button
               key={label}
               type="button"
@@ -76,14 +76,21 @@ export default function Menu({ trigger, items, align = "right", placement = "bel
                 setOpen(false);
                 onSelect();
               }}
-              className={`flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-sm transition-colors duration-[120ms] focus-visible:outline-offset-0 ${
+              className={`flex w-full items-center gap-2.5 rounded-md px-2.5 text-left text-sm transition-colors ${description ? "min-h-9 py-1.5" : "h-9"} duration-[120ms] focus-visible:outline-offset-0 ${
                 danger
                   ? "text-alert hover:bg-alert-soft focus:bg-alert-soft"
                   : "text-text-soft hover:bg-raised hover:text-text focus:bg-raised focus:text-text [&_svg]:text-muted"
               }`}
             >
               {Icon && <Icon aria-hidden="true" className="size-4 shrink-0" />}
-              {label}
+              {description ? (
+                <span className="min-w-0">
+                  <span className="block">{label}</span>
+                  <span className="block text-xs text-muted">{description}</span>
+                </span>
+              ) : (
+                label
+              )}
             </button>
           ))}
         </div>

@@ -1,11 +1,11 @@
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
-import { sendMessage } from "../controllers/chatController.js";
+import { createQuiz, getUsage, sendMessage } from "../controllers/chatController.js";
 import { requireAuth } from "../middleware/requireAuth.js";
 
 const router = Router();
 
-// Each message costs Gemini quota, so cap it per account.
+// Each message costs Gemini quota, so cap bursts per account. The daily quota is in services/usage.js.
 const chatLimiter = rateLimit({
   windowMs: 60 * 1000,
   limit: 15,
@@ -16,5 +16,7 @@ const chatLimiter = rateLimit({
 });
 
 router.post("/", requireAuth, chatLimiter, sendMessage);
+router.post("/quiz", requireAuth, chatLimiter, createQuiz);
+router.get("/usage", requireAuth, getUsage);
 
 export default router;

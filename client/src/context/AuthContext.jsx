@@ -30,21 +30,58 @@ export function AuthProvider({ children }) {
     return data.user;
   }, []);
 
+  // For accounts made before the 18+ age gate.
+  const confirmAge = useCallback(async () => {
+    const { data } = await api.post("/auth/confirm-age");
+    setUser(data.user);
+  }, []);
+
   const logout = useCallback(async () => {
     await api.post("/auth/logout").catch(() => {});
     setSignedOut(true);
     setUser(null);
   }, []);
 
-  const deleteAccount = useCallback(async () => {
-    await api.delete("/auth/me");
+  // Ends the session on every device, this one included.
+  const logoutEverywhere = useCallback(async () => {
+    await api.post("/auth/logout-all");
+    setSignedOut(true);
+    setUser(null);
+  }, []);
+
+  // Name, learner profile, first-run questions.
+  const updateMe = useCallback(async (changes) => {
+    const { data } = await api.patch("/auth/me", changes);
+    setUser(data.user);
+    return data.user;
+  }, []);
+
+  const changePassword = useCallback(async (current, next) => {
+    const { data } = await api.post("/auth/password", { current, next });
+    return data.msg;
+  }, []);
+
+  const deleteAccount = useCallback(async (password) => {
+    await api.delete("/auth/me", { data: { password } });
     setSignedOut(true);
     setUser(null);
   }, []);
 
   const value = useMemo(
-    () => ({ user, loading: user === undefined, signedOut, login, register, logout, deleteAccount }),
-    [user, signedOut, login, register, logout, deleteAccount]
+    () => ({
+      user,
+      loading: user === undefined,
+      signedOut,
+      login,
+      register,
+      confirmAge,
+      logout,
+      logoutEverywhere,
+      updateMe,
+      changePassword,
+      deleteAccount,
+    }),
+    [user, signedOut, login, register, confirmAge, logout, logoutEverywhere, updateMe, changePassword, deleteAccount]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

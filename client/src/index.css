@@ -168,8 +168,15 @@
 .answer ol { list-style: decimal; }
 .answer li + li { margin-top: 0.3em; }
 .answer li::marker { color: var(--color-muted); }
-.answer a {
+.answer a:not(.plain-link) {
   @apply text-amber underline decoration-1 underline-offset-2;
+}
+/* A "Fill the gap" line the learner writes themselves. */
+.todo-line {
+  margin: 0 -16px;
+  padding: 0 14px;
+  border-left: 2px solid var(--color-amber);
+  background: var(--color-amber-soft);
 }
 .answer strong { @apply font-semibold text-text; }
 .answer blockquote {

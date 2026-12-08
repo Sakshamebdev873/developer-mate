@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useMemo, useRef, useState } from "react";
 import { Link, NavLink } from "react-router-dom";
 import {
+  LuDownload,
   LuEllipsis,
   LuLogOut,
   LuPanelLeftClose,
@@ -8,9 +9,9 @@ import {
   LuPin,
   LuPinOff,
   LuSearch,
+  LuSettings,
   LuSquarePen,
   LuTrash2,
-  LuUserX,
   LuX,
 } from "react-icons/lu";
 import Logo from "../Logo";
@@ -38,7 +39,7 @@ function groupConversations(conversations) {
   return groups.filter((g) => g.items.length);
 }
 
-function ConversationItem({ conversation, onRename, onTogglePin, onDelete, onNavigate }) {
+function ConversationItem({ conversation, onRename, onTogglePin, onDelete, onExport, onNavigate }) {
   const [editing, setEditing] = useState(false);
   const inputRef = useRef(null);
 
@@ -109,6 +110,7 @@ function ConversationItem({ conversation, onRename, onTogglePin, onDelete, onNav
               icon: conversation.pinned ? LuPinOff : LuPin,
               onSelect: () => onTogglePin(conversation),
             },
+            { label: "Export as Markdown", icon: LuDownload, onSelect: () => onExport(conversation) },
             { label: "Delete", icon: LuTrash2, danger: true, onSelect: () => onDelete(conversation) },
           ]}
         />
@@ -128,8 +130,9 @@ const Sidebar = forwardRef(function Sidebar(
     onRename,
     onTogglePin,
     onDelete,
+    onExport,
     onDeleteAll,
-    onDeleteAccount,
+    onOpenSettings,
     onLogout,
     onCloseMobile,
     onCollapse,
@@ -196,6 +199,7 @@ const Sidebar = forwardRef(function Sidebar(
                     onRename={onRename}
                     onTogglePin={onTogglePin}
                     onDelete={onDelete}
+                    onExport={onExport}
                     onNavigate={onCloseMobile}
                   />
                 ))}
@@ -234,9 +238,9 @@ const Sidebar = forwardRef(function Sidebar(
             </button>
           )}
           items={[
+            { label: "Settings", icon: LuSettings, onSelect: onOpenSettings },
             { label: "Log out", icon: LuLogOut, onSelect: onLogout },
             conversations.length > 0 && { label: "Delete all chats", icon: LuTrash2, danger: true, onSelect: onDeleteAll },
-            { label: "Delete account", icon: LuUserX, danger: true, onSelect: onDeleteAccount },
           ]}
         />
       </div>

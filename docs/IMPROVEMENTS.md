@@ -2,6 +2,34 @@
 
 *Research notes, 8 December 2026. Based on a full read of the codebase (see [ARCHITECTURE.md](ARCHITECTURE.md)), research on how AI tutors affect beginner programmers, and what comparable products ship.*
 
+## Status (8 December 2026)
+
+This doc and the follow-up research report (`reports/Dev Mate new feature ideas.md`) have been worked through in one batch. What's built, and what's still open:
+
+| Done | Where |
+|---|---|
+| §1.1 `[care]` rendering, §1.7 in-app dialogs, §1.8 design revamp | earlier |
+| §1.3 session revocation (`tokenVersion`), log out everywhere, bcrypt 12 with rehash on login | `middleware/requireAuth.js`, `utils/auth.js` |
+| §1.4 Content-Security-Policy (plus a separate one for the code runner) | `app.js` |
+| §1.5 two-tab collisions: per-chat `replyingSince` lock | `controllers/chatController.js` |
+| §1.6 limits defined once, served from `GET /config` | `config/env.js`, `app.js` |
+| §1.7 soft delete with an Undo toast; TTL purge after 30 days | `conversationController.js`, `components/Toast.jsx` |
+| §3.1 hint ladder (Nudge / Hint / Fill the gap / Show me) with "bigger hint" and server-side leak enforcement (§4.5) | `services/prompt.js`, `chatController.js` |
+| §3.1 check my understanding (structured-output quiz), explain it back, learner profile + onboarding | `services/gemini.js`, `QuizCard.jsx`, `Onboarding.jsx` |
+| §3.2 run JavaScript and Python (Pyodide) in a sandboxed iframe + worker, "Debug this"; smart paste (suggests Debug mode) | `lib/runner.js`, `public/runner.html`, `Composer.jsx` |
+| §3.3 edit and resend, follow-up chips, Simpler / More detail, reply feedback, export (chat as Markdown, account as JSON), `/` shortcut | `Message.jsx`, `ChatPage.jsx` |
+| §3.4 long-session break suggestion, crisis safety net | `services/prompt.js` |
+| §3.5 change name and password, password required to delete the account | `authController.js`, `SettingsDialog.jsx` |
+| §4.1 tests (Vitest, Supertest, mongodb-memory-server, fake Gemini) and GitHub Actions CI | `tests/`, `client/src/lib/__tests__/`, `.github/workflows/ci.yml` |
+| §4.2 token usage per reply, daily quota per learner ("N left today"), global daily token cap | `services/usage.js`, `models/Usage.js` |
+| §4.3 history trimmed by a token budget, not a message count | `services/prompt.js` |
+| §4.4 text-index search (titles still match by substring) | `conversationController.js` |
+| §4.6 health checks MongoDB, graceful shutdown, Dockerfile, privacy page | `app.js`, `server.js`, `Dockerfile`, `pages/Privacy.jsx` |
+| §4.7 error boundaries, one "Dev Mate replied" announcement instead of a chat-wide live region | `ErrorBoundary.jsx`, `ChatPage.jsx` |
+| Report: `<learner_code>` tagging, `maxOutputTokens`, per-mode thinking levels and thought-token logging, subgoal labels, `TODO(you)` rung with highlighting, Python Tutor "Visualize", explain in my language, deep links (`/chat?mode=&help=&prompt=`), `nofollow` on links | `services/prompt.js`, `services/gemini.js`, `CodeBlock.jsx` |
+
+Still open, mostly because they need an outside service or a bigger design decision: password reset and email verification (an email provider), GitHub/Google sign-in, try without an account, classroom mode, screenshot upload (storage), share links, recaps and the concept tracker, practice exercises, spaced review, Parsons puzzles, the trace-it card, EiPE drills, the error-card library, summarising old turns, moving messages to their own collection and resumable streams, the eval set and LLM tracing (Langfuse), structured logging and Sentry, URL-context doc citations, embeddings, function calling, voice and TTS, and the Interactions API decision. The paid Gemini tier is a billing setting, not code.
+
 ## Summary
 
 Dev Mate already does the basics well: streaming replies, four modes, saved chats, careful error messages, and a kind persona. The biggest opportunity is not more chat features. It is the thing the research keeps finding: **beginners who copy answers from an AI learn less, and beginners who stay engaged learn as much or more.** Every serious competitor (CS50's Duck, Khanmigo, Codecademy) is built around that. Dev Mate's prompt says "teach, don't just answer", but nothing in the product helps the learner do the thinking.

@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Dev Mate code runner</title>
+  </head>
+  <body>
+    <!--
+      Runs code from Dev Mate's replies. The app loads this page in <iframe sandbox="allow-scripts">,
+      which gives it an opaque origin: it can't read the app's cookies, storage or DOM, and can't call
+      the API as the learner. Code runs in a Web Worker so a busy loop doesn't freeze the page; the app
+      removes the whole iframe when a run takes too long. In production the server sends this page its
+      own Content-Security-Policy (app.js, RUNNER_CSP).
+
+      Protocol: the app posts { id, language: "javascript" | "python", code }.
+      This page posts back { id, type: "status" | "started" | "stdout" | "stderr" | "done", text?, error? }.
+    -->
+    <script>
+      const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/";
+
+      const JS_WORKER = `
+        const fmt = (v) => {
+          if (typeof v === "string") return v;
+          if (v instanceof Error) return v.name + ": " + v.message;
+          if (typeof v === "function") return "[Function " + (v.name || "anonymous") + "]";
+          if (typeof v === "undefined") return "undefined";
+          try {
+            const seen = new WeakSet();
+            const s = JSON.stringify(v, (k, x) => {
+              if (typeof x === "bigint") return x.toString() + "n";
+              if (x instanceof Map) return Object.fromEntries(x);
+              if (x instanceof Set) return [...x];
+              if (typeof x === "object" && x !== null) { if (seen.has(x)) return "[Circular]"; seen.add(x); }
+              return x;
+            });
+            return s === undefined ? String(v) : s;
+          } catch { return String(v); }
+        };
+        const out = (type) => (...args) => postMessage({ type, text: args.map(fmt).join(" ") + "\\n" });
+        self.console = { log: out("stdout"), info: out("stdout"), debug: out("stdout"), table: out("stdout"), dir: out("stdout"),
+                         warn: out("stderr"), error: out("stderr") };
+        const report = (e) => postMessage({ type: "stderr", text: (e && e.name ? e.name + ": " + e.message : String(e)) + "\\n" });
+
+        // Count pending timers, so a program that uses setTimeout finishes when its last timer has run.
+        // setInterval never finishes on its own; the app's time limit stops it.
+        let pending = 0, finished = false;
+        const maybeDone = () => { if (finished && pending === 0) postMessage({ type: "done" }); };
+        const realSetTimeout = setTimeout, realClearTimeout = clearTimeout;
+        const live = new Set();
+        self.setTimeout = (fn, ms, ...a) => {
+          pending++;
+          const id = realSetTimeout(() => {
+            live.delete(id); pending--;
+            try { if (typeof fn === "function") fn(...a); } catch (e) { report(e); }
+            maybeDone();
+          }, ms);
+          live.add(id);
+          return id;
+        };
+        self.clearTimeout = (id) => { if (live.delete(id)) { pending--; realClearTimeout(id); maybeDone(); } };
+
+        self.onmessage = async (e) => {
+          postMessage({ type: "started" });
+          try {
+            const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+            await new AsyncFunction(e.data)();
+          } catch (err) {
+            postMessage({ type: "done", error: err && err.name ? err.name + ": " + err.message : String(err) });
+            return;
+          }
+          finished = true;
+          maybeDone();
+        };
+      `;
+
+      const PY_WORKER = `
+        importScripts("${PYODIDE}pyodide.js");
+        const ready = loadPyodide({ indexURL: "${PYODIDE}" });
+        // Keep only the learner's frames: Pyodide adds its own internals to every traceback.
+        const cleanTraceback = (msg) => {
+          const lines = String(msg).split("\\n");
+          const start = lines.findIndex((l) => l.includes('File "<exec>"'));
+          if (start === -1) return lines.filter(Boolean).slice(-1).join("\\n");
+          return ["Traceback (most recent call last):", ...lines.slice(start)].join("\\n").trim();
+        };
+        self.onmessage = async (e) => {
+          let py;
+          try { py = await ready; } catch (err) { postMessage({ type: "done", error: "Couldn't load Python: " + err.message }); return; }
+          postMessage({ type: "started" });
+          py.setStdout({ batched: (t) => postMessage({ type: "stdout", text: t + "\\n" }) });
+          py.setStderr({ batched: (t) => postMessage({ type: "stderr", text: t + "\\n" }) });
+          py.setStdin({ stdin: () => { throw new Error("input() isn't available here. Put the value in the code instead."); } });
+          const ns = py.globals.get("dict")();
+          try {
+            await py.loadPackagesFromImports(e.data);
+            await py.runPythonAsync(e.data, { globals: ns });
+            postMessage({ type: "done" });
+          } catch (err) {
+            postMessage({ type: "done", error: cleanTraceback(err.message) });
+          } finally {
+            ns.destroy();
+          }
+        };
+      `;
+
+      const workerFrom = (src) => new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })));
+      let pyWorker = null;
+
+      window.addEventListener("message", (e) => {
+        if (e.source !== parent) return;
+        const { id, language, code } = e.data || {};
+        if (!id || typeof code !== "string") return;
+        const post = (msg) => parent.postMessage({ id, ...msg }, "*");
+
+        let worker;
+        try {
+          if (language === "python") {
+            if (!pyWorker) post({ type: "status", text: "Loading Python (the first run downloads about 10 MB)…" });
+            pyWorker ??= workerFrom(PY_WORKER);
+            worker = pyWorker;
+          } else {
+            worker = workerFrom(JS_WORKER); // a fresh one each run, so nothing carries over between runs
+          }
+        } catch (err) {
+          post({ type: "done", error: "Your browser blocked the code runner: " + err.message });
+          return;
+        }
+
+        worker.onmessage = (m) => {
+          post(m.data);
+          if (m.data.type === "done" && worker !== pyWorker) worker.terminate();
+        };
+        worker.onerror = (err) => {
+          err.preventDefault?.();
+          post({ type: "done", error: err.message || "The code couldn't run." });
+          if (worker === pyWorker) pyWorker = null;
+          worker.terminate();
+        };
+        worker.postMessage(code);
+      });
+    </script>
+  </body>
+</html>

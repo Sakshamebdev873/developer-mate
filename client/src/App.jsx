@@ -4,7 +4,9 @@ import { useAuth } from "./context/AuthContext";
 import Landing from "./pages/Landing";
 import AuthPage from "./pages/AuthPage";
 import NotFound from "./pages/NotFound";
+import Privacy from "./pages/Privacy";
 import Logo from "./components/Logo";
+import ErrorBoundary from "./components/ErrorBoundary";
 
 const ChatPage = lazy(() => import("./pages/ChatPage"));
 
@@ -45,6 +47,7 @@ function GuestOnly() {
 
 const router = createBrowserRouter([
   { path: "/", element: <Landing /> },
+  { path: "/privacy", element: <Privacy /> },
   {
     element: <GuestOnly />,
     children: [
@@ -70,5 +73,9 @@ const router = createBrowserRouter([
 ]);
 
 export default function App() {
-  return <RouterProvider router={router} />;
+  return (
+    <ErrorBoundary>
+      <RouterProvider router={router} />
+    </ErrorBoundary>
+  );
 }

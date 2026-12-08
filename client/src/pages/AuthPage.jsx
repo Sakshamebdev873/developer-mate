@@ -37,6 +37,12 @@ export default function AuthPage({ mode }) {
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const formRef = useRef(null);
+  const submitRef = useRef(null);
+
+  // The button is disabled while busy, which drops focus. After an error, put it back so they can retry.
+  useEffect(() => {
+    if (error && !busy) submitRef.current?.focus();
+  }, [error, busy]);
 
   useEffect(() => {
     document.title = `${copy.title} | Dev Mate`;
@@ -46,6 +52,7 @@ export default function AuthPage({ mode }) {
   const onSubmit = async (e) => {
     e.preventDefault();
     const data = Object.fromEntries(new FormData(e.currentTarget));
+    if (isSignup) data.adult = data.adult === "on";
     setError("");
     setBusy(true);
     try {
@@ -134,6 +141,27 @@ export default function AuthPage({ mode }) {
                 </p>
               )}
             </div>
+            {isSignup && (
+              <div>
+                <label htmlFor="adult" className="flex cursor-pointer items-start gap-3 text-[15px] text-text">
+                  <input
+                    id="adult"
+                    name="adult"
+                    type="checkbox"
+                    required
+                    aria-describedby="adult-hint"
+                    className="mt-0.5 size-[18px] shrink-0 cursor-pointer accent-amber"
+                  />
+                  I&apos;m 18 or older
+                </label>
+                <p id="adult-hint" className="mt-1.5 pl-[30px] text-[13px] text-muted">
+                  Dev Mate&apos;s answers come from Google&apos;s Gemini API, which is only for adults.{" "}
+                  <Link to="/privacy" className="underline underline-offset-2 hover:text-text">
+                    What Dev Mate stores
+                  </Link>
+                </p>
+              </div>
+            )}
           </div>
 
           {error && (
@@ -142,7 +170,7 @@ export default function AuthPage({ mode }) {
             </p>
           )}
 
-          <button type="submit" disabled={busy} className="btn-primary mt-7 w-full">
+          <button ref={submitRef} type="submit" disabled={busy} className="btn-primary mt-7 w-full">
             {busy ? copy.busy : copy.submit}
           </button>
         </form>

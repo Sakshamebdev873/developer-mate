@@ -34,6 +34,8 @@ Visual reference: the **A · Terminal Amber** board on the design canvas, https:
 
 ## Build order
 
+Done (December 2026). Kept for reference.
+
 1. Replace the `@theme` block in `client/src/index.css` with the one in [foundations.md](foundations.md#tailwind-theme), and swap the Google Fonts link in `client/index.html`.
 2. Update the shared classes (`.btn-*`, `.field`, `.icon-btn`, `.answer`, `.caret`) per [components.md](components.md).
 3. Rebuild pages in this order: chat (most used), auth, landing, utility.
