@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { LuMenu, LuPanelLeftOpen, LuRotateCcw, LuSquarePen } from "react-icons/lu";
+import { LuArrowDown, LuMenu, LuPanelLeftOpen, LuRotateCcw, LuSquarePen } from "react-icons/lu";
 import { useAuth } from "../context/AuthContext";
 import { api, errorMessage, streamChat } from "../lib/api";
 import Sidebar from "../components/chat/Sidebar";
 import Message from "../components/chat/Message";
 import Composer from "../components/chat/Composer";
 import EmptyState from "../components/chat/EmptyState";
+import { useConfirm } from "../components/ConfirmDialog";
 
 const tmpId = (prefix) => `tmp-${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
@@ -35,6 +36,13 @@ export default function ChatPage() {
   const composerRef = useRef(null);
   const scrollRef = useRef(null);
   const stickToBottomRef = useRef(true);
+  const [awayFromBottom, setAwayFromBottom] = useState(false);
+  const menuButtonRef = useRef(null);
+  const drawerRef = useRef(null);
+  const searchRef = useRef(null);
+  const drawerSearchRef = useRef(null);
+  const [dialog, confirm] = useConfirm();
+  const notify = (body) => confirm({ title: "Something went wrong", body, confirmLabel: null });
 
   // ---------- sidebar list ----------
   const loadList = useCallback(async (q = "") => {
@@ -101,7 +109,17 @@ export default function ChatPage() {
   // ---------- keep the newest text in view while it streams ----------
   const onScroll = () => {
     const el = scrollRef.current;
-    if (el) stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    if (!el) return;
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    stickToBottomRef.current = atBottom;
+    setAwayFromBottom(!atBottom);
+  };
+  const jumpToLatest = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    stickToBottomRef.current = true;
+    setAwayFromBottom(false);
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   };
   useLayoutEffect(() => {
     const el = scrollRef.current;
@@ -113,6 +131,7 @@ export default function ChatPage() {
     if (streaming) return;
     setError("");
     stickToBottomRef.current = true;
+    setAwayFromBottom(false);
 
     const controller = new AbortController();
     abortRef.current = controller;
@@ -196,53 +215,62 @@ export default function ChatPage() {
     setConversations((list) => list.map((c) => (c.id === cid ? { ...c, title } : c)));
     setActive((prev) => (prev?.id === cid ? { ...prev, title } : prev));
     await api.patch(`/conversations/${cid}`, { title }).catch((err) => {
-      alert(errorMessage(err));
+      notify(errorMessage(err));
       loadList(queryRef.current.trim());
     });
   };
 
   const togglePin = async (c) => {
     setConversations((list) => list.map((x) => (x.id === c.id ? { ...x, pinned: !c.pinned } : x)));
-    await api.patch(`/conversations/${c.id}`, { pinned: !c.pinned }).catch((err) => alert(errorMessage(err)));
+    await api.patch(`/conversations/${c.id}`, { pinned: !c.pinned }).catch((err) => notify(errorMessage(err)));
     loadList(queryRef.current.trim());
   };
 
   const deleteConversation = async (c) => {
-    if (!window.confirm(`Delete "${c.title}"? This can't be undone.`)) return;
+    const ok = await confirm({ title: "Delete this chat?", body: `"${c.title}" will be deleted. This can't be undone.` });
+    if (!ok) return;
     try {
       await api.delete(`/conversations/${c.id}`);
       setConversations((list) => list.filter((x) => x.id !== c.id));
       if (c.id === id) navigate("/chat");
     } catch (err) {
-      alert(errorMessage(err));
+      notify(errorMessage(err));
     }
   };
 
   const deleteAll = async () => {
-    if (!window.confirm("Delete all of your chats? This can't be undone.")) return;
+    const ok = await confirm({
+      title: "Delete all chats?",
+      body: "Every one of your chats will be deleted. This can't be undone.",
+      confirmLabel: "Delete all",
+    });
+    if (!ok) return;
     try {
       await api.delete("/conversations");
       setConversations([]);
       navigate("/chat");
     } catch (err) {
-      alert(errorMessage(err));
+      notify(errorMessage(err));
     }
   };
 
   const removeAccount = async () => {
-    if (!window.confirm("Delete your account and all of your chats? This can't be undone.")) return;
+    const ok = await confirm({
+      title: "Delete your account?",
+      body: "Your account and all of your chats will be deleted. This can't be undone.",
+      confirmLabel: "Delete account",
+    });
+    if (!ok) return;
     try {
-      await deleteAccount();
-      navigate("/", { replace: true });
+      await deleteAccount(); // RequireAuth then sends them home
     } catch (err) {
-      alert(errorMessage(err));
+      notify(errorMessage(err));
     }
   };
 
   const doLogout = async () => {
     abortRef.current?.abort();
-    await logout();
-    navigate("/", { replace: true });
+    await logout(); // RequireAuth then sends them home
   };
 
   const newChat = () => {
@@ -255,6 +283,52 @@ export default function ChatPage() {
     setCollapsed(value);
     localStorage.setItem("devmate:sidebar", value ? "collapsed" : "open");
   };
+
+  const closeDrawer = () => {
+    setMobileOpen(false);
+    requestAnimationFrame(() => menuButtonRef.current?.focus());
+  };
+
+  // Drawer: focus moves in on open; Escape closes it (menus inside stop Escape first).
+  useEffect(() => {
+    if (!mobileOpen) return;
+    drawerRef.current?.querySelector("button, a, input")?.focus();
+    // A confirmation dialog handles its own Escape.
+    const onKey = (e) => e.key === "Escape" && !document.querySelector("dialog[open]") && closeDrawer();
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [mobileOpen]);
+
+  // Ctrl/⌘+K: search chats. Ctrl/⌘+Shift+O: new chat.
+  const shortcutsRef = useRef({});
+  shortcutsRef.current = {
+    search: () => {
+      const desktop = window.matchMedia("(min-width: 768px)").matches;
+      if (desktop) {
+        if (collapsed) toggleCollapsed(false);
+        requestAnimationFrame(() => searchRef.current?.focus());
+      } else {
+        setMobileOpen(true);
+        requestAnimationFrame(() => drawerSearchRef.current?.focus());
+      }
+    },
+    newChat,
+  };
+  useEffect(() => {
+    const onKey = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key === "k" && !e.shiftKey) {
+        e.preventDefault();
+        shortcutsRef.current.search();
+      } else if (key === "o" && e.shiftKey) {
+        e.preventDefault();
+        shortcutsRef.current.newChat();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
 
   const sidebarProps = {
     user,
@@ -269,39 +343,50 @@ export default function ChatPage() {
     onDeleteAll: deleteAll,
     onDeleteAccount: removeAccount,
     onLogout: doLogout,
-    onCloseMobile: () => setMobileOpen(false),
+    onCloseMobile: closeDrawer,
     onCollapse: () => toggleCollapsed(true),
   };
 
   const messages = active?.messages ?? [];
   const showEmpty = !id && !messages.length;
+  const knownTitle = conversations.find((c) => c.id === id)?.title;
+  const headerTitle = active?.id ? active.title : loadingConversation ? knownTitle || "Loading…" : "New chat";
+  // The empty state has its own <h1>, so the header title steps down to a <p>.
+  const TitleTag = showEmpty && !loadError ? "p" : "h1";
 
   return (
-    <div className="flex h-dvh overflow-hidden">
+    <div className="flex h-dvh overflow-hidden bg-bg">
       {/* Desktop sidebar */}
       <div
         className={`hidden shrink-0 overflow-hidden transition-[width] duration-200 md:block ${collapsed ? "w-0" : "w-[17.5rem]"}`}
         inert={collapsed || undefined}
       >
         <div className="h-full w-[17.5rem]">
-          <Sidebar {...sidebarProps} />
+          <Sidebar ref={searchRef} {...sidebarProps} />
         </div>
       </div>
 
       {/* Mobile drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-40 md:hidden" role="dialog" aria-modal="true" aria-label="Your chats">
-          <button type="button" aria-label="Close sidebar" className="absolute inset-0 bg-ink/40" onClick={() => setMobileOpen(false)} />
-          <div className="absolute inset-y-0 left-0 w-[85%] max-w-[19rem]">
-            <Sidebar {...sidebarProps} />
+          <div aria-hidden="true" className="absolute inset-0 bg-black/60" onClick={closeDrawer} />
+          <div ref={drawerRef} className="absolute inset-y-0 left-0 w-[85%] max-w-[19rem]">
+            <Sidebar ref={drawerSearchRef} variant="drawer" {...sidebarProps} />
           </div>
         </div>
       )}
 
-      <main className="graph-paper flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center gap-1 border-b border-line bg-paper/85 px-2.5 backdrop-blur sm:px-4">
-          <button type="button" className="icon-btn md:hidden" onClick={() => setMobileOpen(true)} aria-label="Open sidebar">
-            <LuMenu className="size-5" />
+      <main className="flex min-w-0 flex-1 flex-col" inert={mobileOpen || undefined}>
+        <header className="flex h-14 shrink-0 items-center gap-1 border-b border-line bg-bg px-2.5 sm:px-4">
+          <button
+            ref={menuButtonRef}
+            type="button"
+            className="icon-btn md:hidden"
+            onClick={() => setMobileOpen(true)}
+            aria-label="Open sidebar"
+            title="Open sidebar"
+          >
+            <LuMenu />
           </button>
           {collapsed && (
             <button
@@ -311,34 +396,33 @@ export default function ChatPage() {
               aria-label="Show sidebar"
               title="Show sidebar"
             >
-              <LuPanelLeftOpen className="size-5" />
+              <LuPanelLeftOpen />
             </button>
           )}
-          <h1 className="min-w-0 flex-1 truncate px-1.5 text-[15px] font-semibold">
-            {active?.id ? active.title : "New chat"}
-          </h1>
+          <TitleTag className="min-w-0 flex-1 truncate px-1.5 font-mono text-sm font-medium text-text">{headerTitle}</TitleTag>
           <button
             type="button"
             className={`icon-btn ${collapsed ? "" : "md:hidden"}`}
             onClick={newChat}
             aria-label="New chat"
-            title="New chat"
+            title="New chat (Ctrl+Shift+O)"
           >
-            <LuSquarePen className="size-[18px]" />
+            <LuSquarePen />
           </button>
         </header>
 
         <div ref={scrollRef} onScroll={onScroll} className="thin-scroll flex flex-1 flex-col overflow-y-auto px-4 sm:px-6">
           {loadingConversation ? (
-            <div className="mx-auto w-full max-w-[46rem] space-y-4 py-10" role="status" aria-label="Loading chat">
-              <div className="ml-auto h-12 w-1/2 animate-pulse rounded-2xl bg-grid" />
-              <div className="h-4 w-3/4 animate-pulse rounded bg-grid" />
-              <div className="h-4 w-2/3 animate-pulse rounded bg-grid" />
+            <div className="mx-auto w-full max-w-[46rem] space-y-4 py-8" role="status" aria-label="Loading chat">
+              <div className="skeleton ml-auto h-12 w-1/2 rounded-lg" />
+              <div className="skeleton h-3.5 w-3/4" />
+              <div className="skeleton h-3.5 w-2/3" />
             </div>
           ) : loadError ? (
-            <div className="mx-auto max-w-md py-24 text-center">
-              <p className="text-lg font-semibold">{loadError}</p>
-              <button type="button" onClick={newChat} className="btn-ink mt-5">
+            <div className="mx-auto my-auto w-full max-w-[28rem] py-16">
+              <p className="font-mono text-[13px] text-alert">error: couldn&apos;t open this chat</p>
+              <p className="mt-2 text-text">{loadError}</p>
+              <button type="button" onClick={newChat} className="btn-secondary mt-6">
                 Start a new chat
               </button>
             </div>
@@ -363,11 +447,14 @@ export default function ChatPage() {
                 />
               ))}
               {error && (
-                <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-alert/30 bg-alert-soft px-4 py-3 text-[15px] text-alert">
+                <div
+                  role="alert"
+                  className="flex flex-wrap items-center gap-3 rounded-md border border-alert/30 bg-alert-soft px-3.5 py-2.5 text-[15px] text-alert"
+                >
                   <span className="min-w-0 flex-1">{error}</span>
                   {canRetry && (
-                    <button type="button" onClick={() => run({ regenerate: true })} className="btn-ghost py-1.5 text-alert hover:bg-alert/10">
-                      <LuRotateCcw aria-hidden="true" /> Try again
+                    <button type="button" onClick={() => run({ regenerate: true })} className="btn-ghost btn-compact text-alert">
+                      <LuRotateCcw aria-hidden="true" className="size-4" /> Try again
                     </button>
                   )}
                 </div>
@@ -377,10 +464,22 @@ export default function ChatPage() {
         </div>
 
         {!loadError && (
-          <div className="shrink-0 px-3 pb-3 pt-1 sm:px-6 sm:pb-5">
+          <div className="relative shrink-0 bg-bg px-3 pb-3 pt-1 sm:px-6 sm:pb-5">
+            {streaming && awayFromBottom && (
+              <button
+                type="button"
+                onClick={jumpToLatest}
+                className="btn-secondary btn-compact absolute -top-12 left-1/2 -translate-x-1/2 bg-surface"
+              >
+                <LuArrowDown aria-hidden="true" className="size-4" /> Jump to latest
+              </button>
+            )}
             <div className="mx-auto w-full max-w-[46rem]">
               {error && showEmpty && (
-                <p role="alert" className="mb-2 rounded-lg bg-alert-soft px-3 py-2 text-sm text-alert">
+                <p
+                  role="alert"
+                  className="mb-2 rounded-md border border-alert/30 bg-alert-soft px-3.5 py-2.5 text-sm text-alert"
+                >
                   {error}
                 </p>
               )}
@@ -392,13 +491,14 @@ export default function ChatPage() {
                 onStop={stop}
                 streaming={streaming}
               />
-              <p className="mt-2 text-center text-xs text-pencil">
+              <p className="mt-2 text-center text-xs text-muted">
                 Dev Mate can be wrong. Run the code before you rely on it.
               </p>
             </div>
           </div>
         )}
       </main>
+      {dialog}
     </div>
   );
 }

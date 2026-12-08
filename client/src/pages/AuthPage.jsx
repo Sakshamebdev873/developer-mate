@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { LuEye, LuEyeOff } from "react-icons/lu";
 import Logo from "../components/Logo";
@@ -7,6 +7,7 @@ import { errorMessage } from "../lib/api";
 
 const COPY = {
   login: {
+    path: "~/login",
     title: "Log in to Dev Mate",
     lead: "Pick up where you left off. Your chats are saved.",
     submit: "Log in",
@@ -16,6 +17,7 @@ const COPY = {
     switchTo: "/signup",
   },
   signup: {
+    path: "~/signup",
     title: "Create your account",
     lead: "Free to use. Your chats are saved so you can come back to them.",
     submit: "Create account",
@@ -34,6 +36,12 @@ export default function AuthPage({ mode }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const formRef = useRef(null);
+
+  useEffect(() => {
+    document.title = `${copy.title} | Dev Mate`;
+    formRef.current?.querySelector("input")?.focus();
+  }, [copy.title]);
 
   const onSubmit = async (e) => {
     e.preventDefault();
@@ -46,79 +54,109 @@ export default function AuthPage({ mode }) {
     } catch (err) {
       setError(errorMessage(err));
       setBusy(false);
+      // Keep what they typed, except a password the server rejected.
+      if (!isSignup && err?.response?.status === 401) {
+        const password = formRef.current?.elements.password;
+        if (password) password.value = "";
+      }
     }
   };
 
   return (
-    <main className="graph-paper flex min-h-dvh flex-col items-center justify-center px-5 py-10">
-      <Link to="/" aria-label="Dev Mate home" className="mb-8">
+    <main className="relative flex min-h-dvh flex-col items-center bg-bg px-5 pb-12 pt-12 sm:justify-center sm:py-16">
+      <Link
+        to="/"
+        aria-label="Dev Mate home"
+        className="mb-8 rounded-md sm:absolute sm:left-6 sm:top-6 sm:mb-0"
+      >
         <Logo />
       </Link>
-      <div className="w-full max-w-[25rem] rounded-2xl border border-line bg-sheet p-7 shadow-[0_24px_48px_-28px_rgba(23,38,74,0.3)] sm:p-8">
-        <h1 className="text-2xl font-extrabold tracking-tight">{copy.title}</h1>
-        <p className="mt-1.5 text-[15px] text-pencil">{copy.lead}</p>
 
-        <form onSubmit={onSubmit} className="mt-7 space-y-4">
-          {isSignup && (
-            <label className="block">
-              <span className="mb-1.5 block text-sm font-semibold">Your name</span>
-              <input name="name" required autoComplete="name" maxLength={60} className="field" placeholder="Ada" />
-            </label>
-          )}
-          <label className="block">
-            <span className="mb-1.5 block text-sm font-semibold">Email</span>
-            <input
-              name="email"
-              type="email"
-              required
-              autoComplete="email"
-              className="field"
-              placeholder="you@example.com"
-            />
-          </label>
-          <div>
-            <label htmlFor="password" className="mb-1.5 block text-sm font-semibold">
-              Password
-            </label>
-            <div className="relative">
+      <div className="w-full max-w-[400px]">
+        <p aria-hidden="true" className="font-mono text-xs text-muted">
+          {copy.path}
+        </p>
+        <h1 className="mt-2 font-mono text-[28px] font-bold leading-tight text-text">{copy.title}</h1>
+        <p className="mt-2 text-[15px] text-text-soft">{copy.lead}</p>
+
+        <form ref={formRef} onSubmit={onSubmit} className="mt-8">
+          <div className="space-y-4">
+            {isSignup && (
+              <div>
+                <label htmlFor="name" className="field-label">
+                  your name
+                </label>
+                <input id="name" name="name" required autoComplete="name" maxLength={60} className="field" placeholder="Ada" />
+              </div>
+            )}
+            <div>
+              <label htmlFor="email" className="field-label">
+                email
+              </label>
               <input
-                id="password"
-                name="password"
-                type={showPassword ? "text" : "password"}
+                id="email"
+                name="email"
+                type="email"
                 required
-                minLength={isSignup ? 8 : undefined}
-                autoComplete={isSignup ? "new-password" : "current-password"}
-                className="field pr-11"
+                autoComplete="email"
+                className="field"
+                placeholder="you@example.com"
               />
-              <button
-                type="button"
-                onClick={() => setShowPassword((s) => !s)}
-                className="icon-btn absolute right-1.5 top-1/2 -translate-y-1/2"
-                aria-label={showPassword ? "Hide password" : "Show password"}
-              >
-                {showPassword ? <LuEyeOff /> : <LuEye />}
-              </button>
             </div>
-            {isSignup && <p className="mt-1.5 text-[13px] text-pencil">At least 8 characters.</p>}
+            <div>
+              <label htmlFor="password" className="field-label">
+                password
+              </label>
+              <div className="relative">
+                <input
+                  id="password"
+                  name="password"
+                  type={showPassword ? "text" : "password"}
+                  required
+                  minLength={isSignup ? 8 : undefined}
+                  autoComplete={isSignup ? "new-password" : "current-password"}
+                  aria-describedby={isSignup ? "password-hint" : undefined}
+                  className="field pr-12"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((s) => !s)}
+                  className="icon-btn absolute right-1 top-1/2 -translate-y-1/2"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  title={showPassword ? "Hide password" : "Show password"}
+                >
+                  {showPassword ? <LuEyeOff /> : <LuEye />}
+                </button>
+              </div>
+              {isSignup && (
+                <p id="password-hint" className="mt-1.5 text-[13px] text-muted">
+                  At least 8 characters.
+                </p>
+              )}
+            </div>
           </div>
 
           {error && (
-            <p role="alert" className="rounded-lg bg-alert-soft px-3 py-2 text-sm text-alert">
+            <p role="alert" className="mt-5 rounded-md border border-alert/30 bg-alert-soft px-3.5 py-2.5 text-sm text-alert">
               {error}
             </p>
           )}
 
-          <button type="submit" disabled={busy} className="btn-marker w-full py-3">
+          <button type="submit" disabled={busy} className="btn-primary mt-7 w-full">
             {busy ? copy.busy : copy.submit}
           </button>
         </form>
+
+        <p className="mt-6 text-[15px] text-muted">
+          {copy.switchText}{" "}
+          <Link
+            to={copy.switchTo}
+            className="text-text underline decoration-amber decoration-1 underline-offset-[3px] transition-colors duration-[120ms] hover:text-amber"
+          >
+            {copy.switchLink}
+          </Link>
+        </p>
       </div>
-      <p className="mt-6 text-[15px] text-pencil">
-        {copy.switchText}{" "}
-        <Link to={copy.switchTo} className="font-semibold text-ink underline decoration-marker-deep decoration-2 underline-offset-2">
-          {copy.switchLink}
-        </Link>
-      </p>
     </main>
   );
 }

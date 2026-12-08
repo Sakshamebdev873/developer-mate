@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { createBrowserRouter, Navigate, Outlet, RouterProvider } from "react-router-dom";
 import { useAuth } from "./context/AuthContext";
 import Landing from "./pages/Landing";
@@ -9,18 +9,31 @@ import Logo from "./components/Logo";
 const ChatPage = lazy(() => import("./pages/ChatPage"));
 
 function FullPageWait() {
+  // Usually gone in under half a second; say something if the server is slow.
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setSlow(true), 4000);
+    return () => clearTimeout(t);
+  }, []);
+
   return (
-    <div className="graph-paper grid min-h-dvh place-items-center" role="status" aria-label="Loading">
-      <Logo className="animate-pulse" />
+    <div className="grid min-h-dvh place-items-center bg-bg" role="status" aria-label="Loading">
+      <div className="flex flex-col items-center gap-4">
+        <span className="caret inline-flex items-center text-[22px]">
+          <Logo withName={false} size="lg" />
+        </span>
+        {slow && <p className="text-[13px] text-muted">Still connecting…</p>}
+      </div>
     </div>
   );
 }
 
 /** Pages for logged-in people only. */
 function RequireAuth() {
-  const { user, loading } = useAuth();
+  const { user, loading, signedOut } = useAuth();
   if (loading) return <FullPageWait />;
-  return user ? <Outlet /> : <Navigate to="/login" replace />;
+  // Someone who just logged out or deleted their account goes home; anyone else is asked to log in.
+  return user ? <Outlet /> : <Navigate to={signedOut ? "/" : "/login"} replace />;
 }
 
 /** Login and sign-up skip straight to the app when already logged in. */

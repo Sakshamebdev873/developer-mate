@@ -75,6 +75,12 @@ The API serves the built client from the same origin. In production the login co
 └── server.js
 ```
 
+## Docs
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how a chat request flows, the data model, auth, the SSE contract and every limit
+- [docs/IMPROVEMENTS.md](docs/IMPROVEMENTS.md): research-backed ideas and a roadmap for what to build next
+- [docs/design/](docs/design/README.md): the Terminal Amber visual design
+
 ## API
 
 All routes are under `/api/v1`. Every route except register, login, logout and `GET /auth/me` needs the login cookie.

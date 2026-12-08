@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, useEffect, useMemo, useRef, useState } from "react";
 import { Link, NavLink } from "react-router-dom";
 import {
   LuEllipsis,
@@ -54,7 +54,7 @@ function ConversationItem({ conversation, onRename, onTogglePin, onDelete, onNav
 
   if (editing) {
     return (
-      <li className="px-1">
+      <li>
         <input
           ref={inputRef}
           defaultValue={conversation.title}
@@ -65,7 +65,7 @@ function ConversationItem({ conversation, onRename, onTogglePin, onDelete, onNav
             if (e.key === "Enter") finishRename(true);
             if (e.key === "Escape") finishRename(false);
           }}
-          className="field py-1.5 text-sm"
+          className="field h-9 px-3 text-sm"
         />
       </li>
     );
@@ -77,18 +77,28 @@ function ConversationItem({ conversation, onRename, onTogglePin, onDelete, onNav
         to={`/chat/${conversation.id}`}
         onClick={onNavigate}
         className={({ isActive }) =>
-          `block truncate rounded-lg py-2 pl-3 pr-9 text-[14.5px] transition-colors ${
-            isActive ? "bg-marker-soft font-semibold text-ink" : "text-ink-soft hover:bg-grid hover:text-ink"
+          `relative block h-9 truncate rounded-md pl-3 pr-9 text-sm leading-9 transition-colors duration-[120ms] ${
+            isActive ? "bg-raised font-medium text-text" : "text-text-soft hover:bg-raised hover:text-text"
           }`
         }
         title={conversation.title}
       >
-        {conversation.title}
+        {({ isActive }) => (
+          <>
+            {/* The marker sits in the left padding every row reserves, so text never shifts. */}
+            {isActive && (
+              <span aria-hidden="true" className="absolute left-0.5 font-mono text-amber">
+                ›
+              </span>
+            )}
+            {conversation.title}
+          </>
+        )}
       </NavLink>
-      <div className="absolute right-1 top-1/2 -translate-y-1/2 opacity-100 transition-opacity md:opacity-0 md:group-hover/item:opacity-100 md:focus-within:opacity-100 md:has-[[aria-expanded=true]]:opacity-100">
+      <div className="absolute right-1 top-1/2 -translate-y-1/2 opacity-100 transition-opacity hover-device:opacity-0 hover-device:group-hover/item:opacity-100 hover-device:focus-within:opacity-100 hover-device:has-[[aria-expanded=true]]:opacity-100">
         <Menu
           trigger={({ toggle, props }) => (
-            <button type="button" onClick={toggle} className="icon-btn size-7" aria-label={`Options for ${conversation.title}`} {...props}>
+            <button type="button" onClick={toggle} className="icon-btn size-7 [&_svg]:size-4" aria-label={`Options for ${conversation.title}`} {...props}>
               <LuEllipsis />
             </button>
           )}
@@ -107,66 +117,77 @@ function ConversationItem({ conversation, onRename, onTogglePin, onDelete, onNav
   );
 }
 
-export default function Sidebar({
-  user,
-  conversations,
-  loading,
-  query,
-  onQueryChange,
-  onNewChat,
-  onRename,
-  onTogglePin,
-  onDelete,
-  onDeleteAll,
-  onDeleteAccount,
-  onLogout,
-  onCloseMobile,
-  onCollapse,
-}) {
+const Sidebar = forwardRef(function Sidebar(
+  {
+    user,
+    conversations,
+    loading,
+    query,
+    onQueryChange,
+    onNewChat,
+    onRename,
+    onTogglePin,
+    onDelete,
+    onDeleteAll,
+    onDeleteAccount,
+    onLogout,
+    onCloseMobile,
+    onCollapse,
+    variant = "desktop",
+  },
+  searchRef
+) {
   const groups = useMemo(() => groupConversations(conversations), [conversations]);
+  const isDrawer = variant === "drawer";
 
   return (
-    <aside className="flex h-full w-full flex-col border-r border-line bg-sheet">
+    <aside className="flex h-full w-full flex-col border-r border-line bg-surface">
       <div className="flex items-center justify-between px-3 pb-2 pt-3">
-        <Link to="/" aria-label="Dev Mate home" className="rounded-lg px-1.5 py-1">
-          <Logo className="[&_span]:text-[17px]" />
+        <Link to="/" aria-label="Dev Mate home" className="rounded-md px-1.5 py-1">
+          <Logo />
         </Link>
-        <button type="button" className="icon-btn md:hidden" onClick={onCloseMobile} aria-label="Close sidebar">
-          <LuX />
-        </button>
-        <button type="button" className="icon-btn hidden md:inline-flex" onClick={onCollapse} aria-label="Hide sidebar" title="Hide sidebar">
-          <LuPanelLeftClose />
-        </button>
+        {isDrawer ? (
+          <button type="button" className="icon-btn" onClick={onCloseMobile} aria-label="Close sidebar" title="Close sidebar">
+            <LuX />
+          </button>
+        ) : (
+          <button type="button" className="icon-btn" onClick={onCollapse} aria-label="Hide sidebar" title="Hide sidebar">
+            <LuPanelLeftClose />
+          </button>
+        )}
       </div>
 
       <div className="space-y-2 px-3 pb-3">
-        <button type="button" onClick={onNewChat} className="btn-marker w-full justify-start">
-          <LuSquarePen aria-hidden="true" /> New chat
+        <button type="button" onClick={onNewChat} className="btn-primary w-full justify-start">
+          <LuSquarePen aria-hidden="true" className="size-4" /> New chat
         </button>
         <label className="relative block">
           <span className="sr-only">Search chats</span>
-          <LuSearch aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-pencil" />
+          <LuSearch aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
           <input
+            ref={searchRef}
             type="search"
             value={query}
             onChange={(e) => onQueryChange(e.target.value)}
+            onKeyDown={(e) => e.key === "Escape" && query && (e.stopPropagation(), onQueryChange(""))}
             placeholder="Search chats"
-            className="field py-2 pl-9 text-sm"
+            title="Search chats (Ctrl+K)"
+            className="field h-9 pl-9 text-sm"
           />
         </label>
       </div>
 
       <nav aria-label="Your chats" className="thin-scroll flex-1 overflow-y-auto px-2 pb-4">
         {loading && !conversations.length ? (
-          <ul className="space-y-2 px-1 pt-2" aria-label="Loading chats">
+          <ul className="space-y-3 px-3 pt-3" aria-label="Loading chats">
             {[70, 55, 80, 45].map((w) => (
-              <li key={w} className="h-4 animate-pulse rounded bg-grid" style={{ width: `${w}%` }} />
+              <li key={w} className="skeleton h-3.5" style={{ width: `${w}%` }} />
             ))}
           </ul>
         ) : groups.length ? (
           groups.map((g) => (
-            <section key={g.label} className="mt-3 first:mt-1">
-              <h2 className="px-3 pb-1 text-xs font-semibold text-pencil">{g.label}</h2>
+            <section key={g.label}>
+              <h2 className="px-3 pb-1 pt-3 font-mono text-[11px] uppercase tracking-[0.06em] text-muted">{g.label}</h2>
               <ul className="space-y-px">
                 {g.items.map((c) => (
                   <ConversationItem
@@ -182,7 +203,7 @@ export default function Sidebar({
             </section>
           ))
         ) : (
-          <p className="px-3 pt-3 text-sm text-pencil">
+          <p className="px-3 pt-3 text-sm text-muted">
             {query ? `No chats match "${query}".` : "Your chats will show up here."}
           </p>
         )}
@@ -197,14 +218,18 @@ export default function Sidebar({
               type="button"
               onClick={toggle}
               {...props}
-              className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors hover:bg-grid"
+              aria-label={`Account: ${user.name}`}
+              className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left transition-colors duration-[120ms] hover:bg-raised"
             >
-              <span className="grid size-8 shrink-0 place-items-center rounded-full bg-ink text-sm font-bold text-paper">
+              <span
+                aria-hidden="true"
+                className="grid size-8 shrink-0 place-items-center rounded-full bg-raised font-mono text-sm font-bold text-text"
+              >
                 {user.name.slice(0, 1).toUpperCase()}
               </span>
               <span className="min-w-0">
-                <span className="block truncate text-sm font-semibold">{user.name}</span>
-                <span className="block truncate text-xs text-pencil">{user.email}</span>
+                <span className="block truncate text-sm font-medium text-text">{user.name}</span>
+                <span className="block truncate text-xs text-muted">{user.email}</span>
               </span>
             </button>
           )}
@@ -217,4 +242,6 @@ export default function Sidebar({
       </div>
     </aside>
   );
-}
+});
+
+export default Sidebar;

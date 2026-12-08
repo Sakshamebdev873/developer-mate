@@ -12,6 +12,14 @@ const components = {
     const code = String(child?.props?.children ?? "").replace(/\n$/, "");
     return <CodeBlock code={code} language={language} />;
   },
+  // Wide tables scroll sideways instead of squashing the column.
+  table({ children }) {
+    return (
+      <div className="table-wrap">
+        <table>{children}</table>
+      </div>
+    );
+  },
   a({ href, children }) {
     return (
       <a href={href} target="_blank" rel="noopener noreferrer">

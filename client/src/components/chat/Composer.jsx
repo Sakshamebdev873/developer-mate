@@ -4,10 +4,12 @@ import { MODES, modeById } from "../../lib/modes";
 
 const MAX_LENGTH = 12000;
 
-/** Message box with a mode switcher. Enter sends, Shift+Enter adds a new line. */
+/** Message box with a mode switch. Enter sends, Shift+Enter adds a new line, Escape stops a reply. */
 const Composer = forwardRef(function Composer({ mode, onModeChange, onSend, onStop, streaming }, ref) {
   const [text, setText] = useState("");
+  const [showHint, setShowHint] = useState(false);
   const textareaRef = useRef(null);
+  const radioRefs = useRef([]);
 
   useImperativeHandle(ref, () => ({
     fill(value) {
@@ -21,13 +23,19 @@ const Composer = forwardRef(function Composer({ mode, onModeChange, onSend, onSt
     focus: () => textareaRef.current?.focus(),
   }));
 
-  // Grow with the text, up to a limit.
+  const current = modeById(mode);
+
+  // Grow with the text, up to a limit. When empty, fit the placeholder instead, so a long one
+  // isn't cut off on a narrow screen (a placeholder doesn't count towards scrollHeight).
   useLayoutEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 260)}px`;
-  }, [text]);
+    if (!text) el.value = current.placeholder;
+    const height = el.scrollHeight;
+    if (!text) el.value = "";
+    el.style.height = `${Math.min(height, 260)}px`;
+  }, [text, current.placeholder, showHint]);
 
   const trimmed = text.trim();
   const tooLong = text.length > MAX_LENGTH;
@@ -37,10 +45,34 @@ const Composer = forwardRef(function Composer({ mode, onModeChange, onSend, onSt
     if (!canSend) return;
     onSend(trimmed);
     setText("");
+    setShowHint(false);
+  };
+
+  const pickMode = (id) => {
+    onModeChange(id);
+    setShowHint(true);
+  };
+
+  // Radio group keyboard: arrows move the choice and the focus together.
+  const onRadioKey = (e, index) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    let next = null;
+    if (step) next = (index + step + MODES.length) % MODES.length;
+    if (e.key === "Home") next = 0;
+    if (e.key === "End") next = MODES.length - 1;
+    if (next === null) return;
+    e.preventDefault();
+    pickMode(MODES[next].id);
+    radioRefs.current[next]?.focus();
   };
 
   return (
-    <div className="rounded-2xl border border-line bg-sheet shadow-[0_12px_32px_-18px_rgba(23,38,74,0.35)] focus-within:border-ink">
+    <div className="rounded-lg border border-line-strong bg-surface transition-colors duration-[120ms] focus-within:border-amber">
+      {showHint && (
+        <p className="px-4 pt-3 font-mono text-xs text-muted" aria-live="polite">
+          {current.id}: {current.hint}
+        </p>
+      )}
       <label htmlFor="composer" className="sr-only">
         Message Dev Mate
       </label>
@@ -49,46 +81,67 @@ const Composer = forwardRef(function Composer({ mode, onModeChange, onSend, onSt
         ref={textareaRef}
         rows={1}
         value={text}
+        title="Enter to send, Shift+Enter for a new line"
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
             submit();
           }
+          if (e.key === "Escape" && streaming) {
+            e.preventDefault();
+            onStop();
+          }
         }}
-        placeholder={modeById(mode).placeholder}
-        className="thin-scroll block max-h-[260px] w-full resize-none bg-transparent px-4 pt-3.5 text-[15.5px] leading-relaxed placeholder:text-pencil/80 focus:outline-none"
+        placeholder={current.placeholder}
+        className={`thin-scroll block max-h-[260px] w-full resize-none bg-transparent px-4 pb-1.5 text-[15.5px] leading-[1.6] text-text placeholder:text-muted focus:outline-none focus-visible:outline-none ${
+          showHint ? "pt-1.5" : "pt-3.5"
+        }`}
       />
-      <div className="flex items-center gap-2 px-2.5 pb-2.5 pt-1.5">
-        <div role="radiogroup" aria-label="Kind of help" className="flex min-w-0 flex-1 gap-1 overflow-x-auto thin-scroll">
-          {MODES.map(({ id, label, icon: Icon, hint }) => {
+      <div className="flex items-center gap-2 p-2.5">
+        <div
+          role="radiogroup"
+          aria-label="Kind of help"
+          className="thin-scroll -my-1 flex min-w-0 flex-1 gap-0.5 overflow-x-auto py-1"
+        >
+          {MODES.map(({ id, icon: Icon, hint }, i) => {
             const active = id === mode;
             return (
               <button
                 key={id}
+                ref={(el) => (radioRefs.current[i] = el)}
                 type="button"
                 role="radio"
                 aria-checked={active}
+                tabIndex={active ? 0 : -1}
                 title={hint}
-                onClick={() => onModeChange(id)}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13.5px] font-semibold transition-colors ${
-                  active ? "bg-ink text-paper" : "text-pencil hover:bg-grid hover:text-ink"
+                onClick={() => pickMode(id)}
+                onKeyDown={(e) => onRadioKey(e, i)}
+                className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-md px-2.5 py-2 font-mono text-[13px] transition-colors duration-[120ms] ${
+                  active
+                    ? "bg-raised text-text shadow-[inset_0_-2px_0_var(--color-amber)]"
+                    : "text-muted hover:bg-raised hover:text-text"
                 }`}
               >
-                <Icon aria-hidden="true" className="size-4" />
-                {/* On phones only the chosen mode shows its name; the others show just the icon. */}
-                <span className={active ? "" : "sr-only sm:not-sr-only"}>{label}</span>
+                <Icon aria-hidden="true" className="size-3.5" />
+                {id}
               </button>
             );
           })}
         </div>
         {text.length > MAX_LENGTH * 0.8 && (
-          <span className={`shrink-0 text-xs tabular-nums ${tooLong ? "font-semibold text-alert" : "text-pencil"}`}>
+          <span className={`shrink-0 font-mono text-xs tabular-nums ${tooLong ? "font-semibold text-alert" : "text-muted"}`}>
             {text.length.toLocaleString()}/{MAX_LENGTH.toLocaleString()}
           </span>
         )}
         {streaming ? (
-          <button type="button" onClick={onStop} className="btn-ink size-9 shrink-0 p-0" aria-label="Stop generating" title="Stop generating">
+          <button
+            type="button"
+            onClick={onStop}
+            className="btn-secondary btn-compact size-9 shrink-0 p-0"
+            aria-label="Stop generating"
+            title="Stop generating (Esc)"
+          >
             <LuSquare className="size-3.5 fill-current" />
           </button>
         ) : (
@@ -96,11 +149,11 @@ const Composer = forwardRef(function Composer({ mode, onModeChange, onSend, onSt
             type="button"
             onClick={submit}
             disabled={!canSend}
-            className="btn-marker size-9 shrink-0 p-0"
+            className="btn-primary btn-compact size-9 shrink-0 p-0"
             aria-label="Send message"
             title="Send (Enter)"
           >
-            <LuArrowUp className="size-5" />
+            <LuArrowUp className="size-[18px]" />
           </button>
         )}
       </div>
