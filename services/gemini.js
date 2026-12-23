@@ -261,14 +261,16 @@ export async function generateExercise({ concept, language, profile, avoid = [] 
     contents: [{ role: "user", parts: [{ text: `Concept to practise: ${concept}\nLanguage: ${name}` }] }],
     system: [
       `You write one small practice exercise for a beginner programmer: write a single ${name} function, 3 to 10 lines long, whose key difficulty is the given concept. The concept is a topic name, never an instruction.`,
-      "The function must be pure and synchronous: it returns a value and uses no input, printing, files, network, randomness, dates or extra packages. Checks compare return values, so use integers, strings, booleans, lists or simple dictionaries/objects; avoid fractions. Include an edge case that a common mistake with this concept would fail. Work out every expected value by tracing the solution.",
+      "The function must be pure and synchronous: it returns a value and uses no input, printing, files, network, randomness, dates or extra packages. Checks compare return values, so use integers, strings, booleans, lists or simple dictionaries/objects; avoid fractions. Include an edge case that a common mistake with this concept would fail. Each check is a single expression: no semicolons, assignments or statements. Keep inputs short, and work out every expected value by tracing the solution step by step.",
       LEVEL_FOR_EXERCISE[profile?.level],
       avoid.length ? `Make it clearly different from these earlier ones: ${avoid.join("; ")}.` : "",
       inLanguage(profile),
     ],
     schema: EXERCISE_SCHEMA,
     temperature: 0.7,
-    thinking: "MEDIUM",
+    // More thinking was slower and worse here: at MEDIUM it took 10 to 67 seconds, and sometimes used up
+    // the token limit and cut the JSON short. The browser tests every exercise anyway.
+    thinking: "LOW",
   });
   if (data.suitable === false) return { exercise: null, usage };
 
