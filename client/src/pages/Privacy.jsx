@@ -5,6 +5,7 @@ import Logo from "../components/Logo";
 const STORED = [
   ["Account", "Your name, email, a bcrypt hash of your password (never the password itself), when you confirmed you're 18 or older, and the learner profile you fill in."],
   ["Chats", "Every message you send and every reply, with the mode and help level, the Gemini model version that wrote it, token counts, and any rating or quiz answer you give."],
+  ["Learning", "The recaps and concepts Dev Mate writes about your chats, and your practice exercises with the code you wrote for them."],
   ["Usage", "How many messages you send each day and how many Gemini tokens they used, so daily limits and costs can be kept in check."],
   ["Session", "One cookie that keeps you logged in for up to 7 days. No tracking or advertising cookies."],
 ];
@@ -13,6 +14,7 @@ const SENT = [
   "The text of your chat (the recent part of it), your learner profile and Dev Mate's instructions, to write each reply.",
   "Your first message in a chat, to write its title.",
   "One reply and the question before it, when you press \"Check my understanding\".",
+  "The recent part of a chat, when you press \"What did I learn?\", and the name of a concept, when you ask for an exercise on it. The names of concepts from your earlier chats go along with your messages, so Dev Mate can spot ones that keep coming back.",
 ];
 
 export default function Privacy() {
@@ -66,7 +68,8 @@ export default function Privacy() {
         <h2 className="mt-10 font-mono text-lg font-bold text-text">Deleting it</h2>
         <ul className="mt-4 list-disc space-y-2 pl-5 text-text-soft">
           <li>Deleting a chat hides it straight away; you can undo for a few seconds. It is removed for good after 30 days.</li>
-          <li>&quot;Delete all chats&quot; and &quot;Delete account&quot; (in Settings) remove everything at once, permanently.</li>
+          <li>Deleting a chat also removes its recap and concepts. Practice exercises are deleted one by one, on the &quot;What you&apos;ve learned&quot; page.</li>
+          <li>&quot;Delete all chats&quot; removes every chat at once, permanently. &quot;Delete account&quot; (in Settings) removes everything, exercises included.</li>
           <li>Settings → &quot;Download all my data&quot; gives you a copy of everything above as JSON.</li>
         </ul>
 

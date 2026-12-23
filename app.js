@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import authRoutes from "./routes/authRoutes.js";
 import conversationRoutes from "./routes/conversationRoutes.js";
 import chatRoutes from "./routes/chatRoutes.js";
+import learningRoutes from "./routes/learningRoutes.js";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler.js";
 import { HELP_LEVELS, MODES } from "./models/Conversation.js";
 
@@ -74,6 +75,7 @@ export function createApp() {
   app.use("/api/v1/auth", authRoutes);
   app.use("/api/v1/conversations", conversationRoutes);
   app.use("/api/v1/chat", chatRoutes);
+  app.use("/api/v1/learning", learningRoutes);
   app.use("/api", notFoundHandler);
 
   // In production, serve the built React app from the same origin.

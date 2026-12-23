@@ -1,6 +1,7 @@
 import { StatusCodes } from "http-status-codes";
 import User, { GOALS, LEVELS } from "../models/User.js";
 import Conversation, { HELP_LEVELS } from "../models/Conversation.js";
+import Exercise from "../models/Exercise.js";
 import Usage from "../models/Usage.js";
 import {
   AUTH_COOKIE,
@@ -155,12 +156,14 @@ export const exportData = async (req, res) => {
     .select("-replyingSince -__v")
     .sort({ createdAt: 1 })
     .lean();
+  const exercises = await Exercise.find({ user: req.userId, verified: true }).select("-user -__v").sort({ createdAt: 1 }).lean();
   const usage = await Usage.find({ user: req.userId }).select("-_id -user -__v").sort({ day: 1 }).lean();
   res.set("Content-Disposition", `attachment; filename="dev-mate-export-${new Date().toISOString().slice(0, 10)}.json"`);
   res.json({
     exportedAt: new Date().toISOString(),
     account: { ...user.toPublic(), createdAt: user.createdAt, ageConfirmedAt: user.ageConfirmedAt },
     conversations,
+    exercises,
     usage,
   });
 };
@@ -173,6 +176,7 @@ export const deleteAccount = async (req, res) => {
     throw badRequest("Enter your password to delete your account.");
   }
   await Conversation.deleteMany({ user: req.userId });
+  await Exercise.deleteMany({ user: req.userId });
   await Usage.deleteMany({ user: req.userId });
   await User.deleteOne({ _id: req.userId });
   clearAuthCookie(res);

@@ -12,6 +12,8 @@ Dev Mate is a MERN chat app where beginner developers get patient, step-by-step 
   - Review: kind, prioritised code review
 - **How much help?** The learner picks a help level per chat: *Nudge* (where to look, no code), *Hint* (the idea of the fix), *Fill the gap* (most of the code, with the key line left as `TODO(you)`), or *Show me* (the full fix). "Give me a bigger hint" steps up one level. At Nudge and Hint the server checks the reply as it streams: if a long code block starts to appear, it throws that draft away and rewrites it once with a stricter reminder.
 - **Built to make learners think**: "Check my understanding" writes a multiple-choice question about a reply (the answer is only revealed after picking), follow-up chips suggest the next question, "Explain it back" lets the learner put the fix in their own words, and explanations use numbered subgoal labels.
+- **What you've learned**: "What did I learn?" writes a short recap of a chat and tags it with concepts. The `/learn` page collects them, together with quiz answers, and shows which concepts keep coming back. Dev Mate is told about those, so it can point out "this is the same idea as before".
+- **Practice exercises**: "Practise" writes a small Python or JavaScript exercise on a concept, with hints and checks that run in the browser. Before the learner sees it, the browser runs the solution against the checks; an exercise that fails its own checks is replaced once, free.
 - **Learner profile**: three optional first-run questions (level, languages, goal), plus an "explain in my language" setting and a default help level. They go into the prompt so answers start at the right level.
 - **Run code in the browser**: JavaScript and Python (Pyodide) code blocks have a Run button. Code runs in a sandboxed iframe and Web Worker, with a time limit; an error has a "Debug this with Dev Mate" button. "Visualize" opens Python, JavaScript, Java and C/C++ in Python Tutor.
 - **Edit and resend** any of your messages; **Simpler** / **More detail** rewrites of a reply; thumbs up/down with a reason.
@@ -87,20 +89,20 @@ Use a paid-tier Gemini API key: on the unpaid tier Google may use prompts to imp
 
 ```
 ├── client/src
-│   ├── pages/          Landing, AuthPage, ChatPage, Privacy, NotFound
+│   ├── pages/          Landing, AuthPage, ChatPage, LearnPage, ExercisePage, Privacy, NotFound
 │   ├── components/     Logo, ConfirmDialog, Toast, AgeGate, Onboarding, SettingsDialog, ProfileFields,
-│   │                   ErrorBoundary, chat/ (Sidebar, Message, QuizCard, Markdown, CodeBlock, Composer, Menu, EmptyState)
+│   │                   ErrorBoundary, chat/ (Sidebar, Message, QuizCard, RecapCard, Markdown, CodeBlock, Composer, Menu, EmptyState)
 │   ├── context/        AuthContext
 │   └── lib/            api client + SSE reader, modes, help levels and follow-ups, care-line parsing,
-│                       code runner + Python Tutor links, Markdown export
+│                       code runner + Python Tutor links, exercise checks, Markdown export
 ├── client/public/runner.html   sandboxed page that runs JavaScript and Python
 ├── config/env.js       reads and checks environment variables and limits
-├── controllers/        auth, conversations, chat (streaming, quiz)
-├── middleware/         requireAuth / optionalAuth (checks tokenVersion), error handler
-├── models/             User, Conversation, Usage
-├── routes/             /api/v1/auth, /api/v1/conversations, /api/v1/chat
+├── controllers/        auth, conversations, chat (streaming, quiz), learning (recaps, exercises)
+├── middleware/         requireAuth / optionalAuth (checks tokenVersion), chatLimiter, error handler
+├── models/             User, Conversation, Exercise, Usage
+├── routes/             /api/v1/auth, /api/v1/conversations, /api/v1/chat, /api/v1/learning
 ├── services/           prompt.js (every prompt, history, code tagging, leak check), gemini.js (API calls),
-│                       usage.js (daily quota, token totals), legacyMigration.js
+│                       usage.js (daily quota, token totals), learning.js (concepts across chats), legacyMigration.js
 ├── tests/              server tests
 ├── app.js              the Express app (helmet + CSP, routes, static client)
 └── server.js           connects MongoDB, listens, shuts down gracefully
@@ -141,3 +143,9 @@ All routes are under `/api/v1`. Every route except register, login, logout, `GET
 | POST | `/chat` | `{ conversationId?, message?, mode?, helpLevel?, regenerate?, depth?, editMessageId? }`. Streams events: `meta`, `delta`, `reset`, `title`, `error`, `done` |
 | POST | `/chat/quiz` | `{ conversationId, messageId }`: writes a "Check my understanding" question |
 | GET | `/chat/usage` | `{ used, limit, remaining }` for today |
+| GET | `/learning` | `{ concepts, recaps, exercises }` |
+| POST | `/learning/recap` | `{ conversationId }`: writes (or returns) a chat's recap |
+| POST | `/learning/exercises` | `{ concept, language? }`, or `{ replaces }` to swap one that failed its own checks |
+| GET | `/learning/exercises/:id` | One exercise; the solution only once solved or revealed |
+| PATCH | `/learning/exercises/:id` | `{ verified?, code?, passed?, revealed? }` |
+| DELETE | `/learning/exercises/:id` | Deletes an exercise |

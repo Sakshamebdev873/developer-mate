@@ -5,6 +5,7 @@ import { UNDER_18_MSG } from "./authController.js";
 import { findOwnConversation, serialize, serializeMessage } from "./conversationController.js";
 import { describeGeminiError, generateQuiz, generateTitle, streamReply } from "../services/gemini.js";
 import { DEPTH_INSTRUCTIONS, leaksAnswer } from "../services/prompt.js";
+import { knownConcepts, recurringConcepts } from "../services/learning.js";
 import { addUsage, recordTokens, remainingToday, takeMessage } from "../services/usage.js";
 
 export const MAX_MESSAGE_LENGTH = env.limits.maxMessageLength;
@@ -152,6 +153,7 @@ export const sendMessage = async (req, res) => {
 
   const titlePromise = isNew ? generateTitle(message) : null;
   const level = conversation.helpLevel;
+  const recurring = await recurringConcepts(req.userId, conversation._id);
 
   let text = "";
   let failure = null;
@@ -174,6 +176,7 @@ export const sendMessage = async (req, res) => {
         mode: conversation.mode,
         helpLevel: level,
         profile: req.user.profile,
+        recurring,
         depth,
         strict: attempt > 0,
         signal: attemptController.signal,
@@ -270,7 +273,12 @@ export const createQuiz = async (req, res) => {
   await takeMessage(req.userId);
   let quiz;
   try {
-    quiz = await generateQuiz({ question: question ?? "", reply: reply.content, profile: req.user.profile });
+    quiz = await generateQuiz({
+      question: question ?? "",
+      reply: reply.content,
+      profile: req.user.profile,
+      known: await knownConcepts(req.userId),
+    });
   } catch (err) {
     console.error("Quiz generation failed:", err.status ?? "", err.message);
     throw new AppError(err.status || err.blocked ? describeGeminiError(err) : "Dev Mate couldn't write a question for this one. Try again.", 502);
@@ -280,7 +288,7 @@ export const createQuiz = async (req, res) => {
   // Re-read and set only the quiz, so this doesn't overwrite a reply that streamed in meanwhile.
   await Conversation.updateOne(
     { _id: conversation._id, "messages._id": reply._id },
-    { $set: { "messages.$.quiz": { question: quiz.question, choices: quiz.choices, answer: quiz.answer, explanation: quiz.explanation } } },
+    { $set: { "messages.$.quiz": { question: quiz.question, choices: quiz.choices, answer: quiz.answer, explanation: quiz.explanation, concept: quiz.concept } } },
     { timestamps: false }
   );
   reply.quiz = quiz;

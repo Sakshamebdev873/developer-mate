@@ -145,6 +145,17 @@ export const serializeMessage = (m) => ({
   createdAt: m.createdAt,
 });
 
+export const serializeRecap = (r) => ({
+  learned: r.learned,
+  mistake: r.mistake || undefined,
+  fix: r.fix || undefined,
+  practise: r.practise || undefined,
+  concepts: r.concepts ?? [],
+  language: r.language || undefined,
+  messageId: r.messageId,
+  createdAt: r.createdAt,
+});
+
 export const serialize = (c, { withMessages = true } = {}) => ({
   id: c._id,
   title: c.title,
@@ -153,5 +164,8 @@ export const serialize = (c, { withMessages = true } = {}) => ({
   pinned: c.pinned,
   createdAt: c.createdAt,
   updatedAt: c.updatedAt,
-  ...(withMessages && { messages: c.messages.map(serializeMessage) }),
+  ...(withMessages && {
+    messages: c.messages.map(serializeMessage),
+    recap: c.recap?.learned ? serializeRecap(c.recap) : undefined,
+  }),
 });

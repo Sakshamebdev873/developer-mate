@@ -100,3 +100,13 @@ describe("sessionNote", () => {
     expect(sessionNote(msgs(24, 50), "mentor", now)).toBe("");
   });
 });
+
+describe("recurring concepts", () => {
+  it("are named after the static persona, or left out", () => {
+    const base = { mode: "debug", helpLevel: "show", messages: [] };
+    const text = buildSystemInstruction({ ...base, recurring: ["loops", "scope"] });
+    expect(text).toMatch(/loops; scope/);
+    expect(text.indexOf("loops; scope")).toBeGreaterThan(text.indexOf("Mode: Debug"));
+    expect(buildSystemInstruction(base)).not.toMatch(/Seen before/);
+  });
+});

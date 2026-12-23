@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { LuArrowDown, LuDownload, LuMenu, LuPanelLeftOpen, LuRotateCcw, LuSquarePen } from "react-icons/lu";
+import { LuArrowDown, LuDownload, LuMenu, LuNotebookPen, LuPanelLeftOpen, LuRotateCcw, LuSquarePen } from "react-icons/lu";
 import { useAuth } from "../context/AuthContext";
 import { api, DEFAULT_CONFIG, errorMessage, loadConfig, streamChat } from "../lib/api";
 import { ChatActionsContext } from "../lib/chatActions";
@@ -10,6 +10,7 @@ import { HELP_LEVELS } from "../lib/learning";
 import Sidebar from "../components/chat/Sidebar";
 import Message from "../components/chat/Message";
 import Composer from "../components/chat/Composer";
+import RecapCard from "../components/chat/RecapCard";
 import EmptyState from "../components/chat/EmptyState";
 import { useConfirm } from "../components/ConfirmDialog";
 import AgeGate from "../components/AgeGate";
@@ -42,6 +43,7 @@ export default function ChatPage() {
   const [helpLevel, setHelpLevel] = useState(defaultHelp);
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState("");
+  const [recapBusy, setRecapBusy] = useState(false);
 
   const [config, setConfig] = useState(DEFAULT_CONFIG);
   const [usage, setUsage] = useState(null); // { used, limit, remaining }
@@ -92,20 +94,6 @@ export default function ChatPage() {
   const defaultHelpRef = useRef(defaultHelp);
   defaultHelpRef.current = defaultHelp;
 
-  // Deep links: /chat?mode=debug&prompt=… opens a new chat in that mode with the box filled in,
-  // so a README or a teacher can share a starting point.
-  useEffect(() => {
-    if (id) return;
-    const linkMode = searchParams.get("mode");
-    const prompt = searchParams.get("prompt");
-    const linkHelp = searchParams.get("help");
-    if (!linkMode && !prompt && !linkHelp) return;
-    if (MODES.some((m) => m.id === linkMode)) setMode(linkMode);
-    if (HELP_LEVELS.some((h) => h.id === linkHelp)) setHelpLevel(linkHelp);
-    if (prompt) requestAnimationFrame(() => composerRef.current?.fill(prompt.slice(0, 4000)));
-    setSearchParams({}, { replace: true });
-  }, [id, searchParams, setSearchParams]);
-
   const reloadActive = useCallback(async (cid) => {
     try {
       const { data } = await api.get(`/conversations/${cid}`);
@@ -154,6 +142,21 @@ export default function ChatPage() {
     };
   }, [id]);
 
+  // Deep links: /chat?mode=debug&prompt=… opens a new chat in that mode with the box filled in,
+  // so a README or a teacher can share a starting point. Must stay below the effect above, which
+  // resets the mode and help level for a new chat.
+  useEffect(() => {
+    if (id) return;
+    const linkMode = searchParams.get("mode");
+    const prompt = searchParams.get("prompt");
+    const linkHelp = searchParams.get("help");
+    if (!linkMode && !prompt && !linkHelp) return;
+    if (MODES.some((m) => m.id === linkMode)) setMode(linkMode);
+    if (HELP_LEVELS.some((h) => h.id === linkHelp)) setHelpLevel(linkHelp);
+    if (prompt) requestAnimationFrame(() => composerRef.current?.fill(prompt.slice(0, 4000)));
+    setSearchParams({}, { replace: true });
+  }, [id, searchParams, setSearchParams]);
+
   useEffect(() => {
     document.title = active?.title && active.id ? `${active.title} | Dev Mate` : "Dev Mate";
   }, [active?.title, active?.id]);
@@ -178,7 +181,7 @@ export default function ChatPage() {
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (el && stickToBottomRef.current) el.scrollTop = el.scrollHeight;
-  }, [active?.messages, error]);
+  }, [active?.messages, active?.recap, error]);
 
   // ---------- send / regenerate ----------
   const run = async ({ message, regenerate = false, depth, editMessageId, helpLevel: levelOverride }) => {
@@ -347,6 +350,21 @@ export default function ChatPage() {
       navigate("/chat");
     } catch (err) {
       notify(errorMessage(err));
+    }
+  };
+
+  const recapChat = async () => {
+    const cid = active?.id;
+    if (!cid || recapBusy) return;
+    setRecapBusy(true);
+    try {
+      const { data } = await api.post("/learning/recap", { conversationId: cid });
+      setActive((prev) => (prev?.id === cid ? { ...prev, recap: data.recap } : prev));
+      if (data.remaining != null) setUsage((u) => (u?.limit ? { ...u, remaining: data.remaining, used: u.limit - data.remaining } : u));
+    } catch (err) {
+      notify(errorMessage(err));
+    } finally {
+      setRecapBusy(false);
     }
   };
 
@@ -523,6 +541,8 @@ export default function ChatPage() {
   };
 
   const messages = active?.messages ?? [];
+  const lastReply = messages.findLast((m) => m.role === "model" && m.content);
+  const recap = active?.recap;
   const showEmpty = !id && !messages.length;
   const knownTitle = conversations.find((c) => c.id === id)?.title;
   const headerTitle = active?.id ? active.title : loadingConversation ? knownTitle || "Loading…" : "New chat";
@@ -641,6 +661,21 @@ export default function ChatPage() {
                     />
                   </ErrorBoundary>
                 ))}
+                {!streaming && active?.id && recap && (
+                  <RecapCard
+                    key={active.id}
+                    recap={recap}
+                    stale={Boolean(lastReply) && recap.messageId !== lastReply.id}
+                    busy={recapBusy}
+                    onRefresh={recapChat}
+                  />
+                )}
+                {!streaming && active?.id && !recap && lastReply && (
+                  <button type="button" className="btn-ghost btn-compact -ml-3" onClick={recapChat} disabled={recapBusy}>
+                    <LuNotebookPen aria-hidden="true" className="size-4" />
+                    {recapBusy ? "Writing a recap…" : "What did I learn?"}
+                  </button>
+                )}
                 {error && (
                   <div
                     role="alert"

@@ -16,6 +16,25 @@ const QuizSchema = new mongoose.Schema(
     explanation: String,
     // the choice the learner picked, once they answer
     picked: Number,
+    // the one concept the question checks, for the "What you've learned" page
+    concept: String,
+  },
+  { _id: false }
+);
+
+// "What did I learn?": a short summary of the chat, and the concepts it was about.
+const RecapSchema = new mongoose.Schema(
+  {
+    learned: String,
+    mistake: String,
+    fix: String,
+    practise: String,
+    concepts: { type: [String], default: undefined },
+    // Language the code was in, when an exercise can be written in it.
+    language: String,
+    // The last reply it covers. A newer reply means the recap is out of date.
+    messageId: mongoose.Schema.Types.ObjectId,
+    createdAt: Date,
   },
   { _id: false }
 );
@@ -61,6 +80,7 @@ const ConversationSchema = new mongoose.Schema(
     helpLevel: { type: String, enum: HELP_LEVELS, default: "show" },
     pinned: { type: Boolean, default: false },
     messages: [MessageSchema],
+    recap: { type: RecapSchema },
     // Set while a reply is streaming. A second send to the same chat (another tab) is refused until it clears.
     replyingSince: { type: Date },
     // Soft delete, so "Delete" can be undone. A TTL index removes the chat after 30 days.

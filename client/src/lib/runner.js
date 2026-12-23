@@ -41,6 +41,10 @@ function killFrame() {
   window.removeEventListener("message", onMessage);
 }
 
+/** True when the sandbox itself couldn't start, as opposed to the learner's code failing. */
+export const isRunnerFailure = (error) =>
+  /^(The code runner didn't start|Couldn't load Python|Your browser blocked the code runner)/.test(error ?? "");
+
 /**
  * Runs code and reports as it goes. `onUpdate({ status, output })` is called with the latest state.
  * Resolves to { output, error, timedOut }.

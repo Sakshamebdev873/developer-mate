@@ -97,13 +97,20 @@ export const DEPTH_INSTRUCTIONS = {
 export const STRICT_REMINDER =
   "IMPORTANT: your previous draft gave away too much code for this help level. Write the reply again with no code block longer than 3 lines, and don't show the fixed version of the learner's code.";
 
+/** Names the concepts that keep coming back in this learner's other chats, so the tutor can connect them. */
+export const recurringNote = (concepts = []) =>
+  concepts.length
+    ? `Seen before: these concepts have come up in several of this learner's earlier chats: ${concepts.join("; ")}. If, and only if, the current problem is really about one of them, say briefly and kindly that it's the same idea as before, and help them spot the pattern. Don't bring them up otherwise, and don't make the learner feel bad for meeting one again.`
+    : "";
+
 /** The full system instruction for one request. */
-export function buildSystemInstruction({ mode, helpLevel, profile, messages, depth, strict, now }) {
+export function buildSystemInstruction({ mode, helpLevel, profile, recurring, messages, depth, strict, now }) {
   return [
     BASE_PERSONA,
     MODE_INSTRUCTIONS[mode] || MODE_INSTRUCTIONS.mentor,
     HELP_INSTRUCTIONS[helpLevel] || HELP_INSTRUCTIONS.show,
     profileNote(profile),
+    recurringNote(recurring),
     sessionNote(messages ?? [], mode, now),
     DEPTH_INSTRUCTIONS[depth] ?? "",
     strict ? STRICT_REMINDER : "",

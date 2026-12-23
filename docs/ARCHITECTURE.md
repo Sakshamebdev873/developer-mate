@@ -27,7 +27,7 @@ Browser (React 19 + Vite)                     Express 5 API                     
 | Routes | `routes/*.js` | Wire paths to controllers; attach `requireAuth` and rate limiters |
 | Controllers | `controllers/*.js` | Validate input, talk to models and services, shape JSON |
 | Services | `services/prompt.js`, `services/gemini.js`, `services/usage.js`, `services/legacyMigration.js` | Every prompt and the text helpers around them (no API calls, unit-tested); the Gemini calls; daily quotas and token totals; one-off migration of old Cohere-era chats |
-| Models | `models/User.js`, `models/Conversation.js`, `models/Usage.js` | Mongoose schemas |
+| Models | `models/User.js`, `models/Conversation.js`, `models/Exercise.js`, `models/Usage.js` | Mongoose schemas |
 | Middleware | `middleware/requireAuth.js`, `middleware/errorHandler.js` | Cookie → `req.user` / `req.userId` (with the tokenVersion check); one place that turns errors into `{ msg }` |
 | Utils | `utils/auth.js`, `utils/errors.js` | bcrypt, JWT, cookie options; `AppError` helpers (`badRequest`, `notFound`…) |
 
@@ -54,9 +54,13 @@ Usage                                              retried, leaked,
 user (null = everyone), day (UTC),                 quiz { question, choices, answer,
 messages, inputTokens, outputTokens                       explanation, picked },
 unique { user, day }                               createdAt } ]
+                                      recap { learned, mistake, fix, practise, concepts[],
+                                              language, messageId, createdAt }
                                       Indexes: { user, pinned, updatedAt } (sidebar order),
                                                { deletedAt } TTL, text index on title + messages.content
 ```
+
+`Exercise` (its own collection): `user`, `concept`, `language`, `title`, `task`, `starter`, `solution`, `checks [{ call, expected }]`, `hints`, `verified`, `replacement`, and the learner's `code`, `attempts`, `revealedAt`, `solvedAt`.
 
 Messages are **embedded** in their conversation. That keeps "load a chat" to one read, but a conversation can't grow past MongoDB's 16 MB document limit (see IMPROVEMENTS.md, §4.4). Concurrent writes to one chat are prevented by the `replyingSince` lock instead.
 
@@ -117,6 +121,15 @@ Details worth knowing:
 - `PATCH …/messages/:id/quiz { picked }` records the answer. Until then `serializeMessage` leaves out `answer` and `explanation`, so the answer can't be read from the network tab first.
 - `PATCH …/messages/:id/feedback` stores thumbs up/down and a reason (`too-long`, `too-hard`, `wrong`, `gave-away`, `other`). These become eval cases (IMPROVEMENTS §4.5).
 
+### Recaps, concepts and exercises
+
+- **Recap.** `POST /learning/recap` sends the chat (same history budget as a reply) to `generateRecap` and saves the result on the conversation, with the id of the last reply it covers. Asking again returns the saved one until there's a newer reply.
+- **Concepts are derived, not stored.** `summariseConcepts` in `services/learning.js` works them out from recaps, answered quizzes (each quiz carries a `concept`) and exercises on every read. Deleting a chat therefore also removes what it said about the learner. Names are matched case-insensitively, and Gemini is given the names already in use so it reuses them.
+- **Recurring concepts** appear in two or more chats. `recurringConcepts` passes up to five, not counting the current chat, to the system prompt (`recurringNote`), so the tutor can connect a new bug to an earlier one. If that lookup fails, the reply goes ahead without it.
+- **Exercises are verified in the browser.** `POST /learning/exercises` saves an unverified exercise and returns it with its solution. `client/src/lib/practice.js` runs the solution (must pass every check) and the starter (must not) in the code sandbox, then sends `{ verified: true }`. If it's broken, `{ replaces: id }` gets one free replacement. Unverified exercises are never listed and are cleared after an hour.
+- **Checks** are appended to the learner's code, so line numbers in errors still match. Each result is printed on a marked line that `parseCheckOutput` reads back. Passing is reported by the client: it's for the learner's own benefit, not a grade.
+- Recaps and exercises each count as one message against the daily quota.
+
 ### SSE event contract
 
 | Event | Payload | When |
@@ -142,8 +155,9 @@ Validation errors (bad mode or help level, empty or too-long message, unknown co
 2. `MODE_INSTRUCTIONS`: one block each for mentor, debug, explain and review. Mentor and Explain ask for bold subgoal labels ("**1. Read the input**") before each step of code.
 3. `HELP_INSTRUCTIONS`: Nudge, Hint, Fill the gap (`TODO(you)` lines plus one "Insight:"), Show me.
 4. `profileNote`: level, languages, goal, and "explain in <language>, keep code and terms in English".
-5. `sessionNote`: in Debug, after 45+ busy minutes with 10+ messages from the learner, suggest a break or another approach, once.
-6. A one-off `DEPTH_INSTRUCTIONS` line (simpler / more detail) or the `STRICT_REMINDER` on a leak retry.
+5. `recurringNote`: concepts that came up in several earlier chats, to mention only if the current problem is about one.
+6. `sessionNote`: in Debug, after 45+ busy minutes with 10+ messages from the learner, suggest a break or another approach, once.
+7. A one-off `DEPTH_INSTRUCTIONS` line (simpler / more detail) or the `STRICT_REMINDER` on a leak retry.
 
 `tests/server/prompt.test.js` covers the order, tagging, leak detection, history selection and the session note.
 
@@ -151,7 +165,7 @@ Validation errors (bad mode or help level, empty or too-long message, unknown co
 
 | Area | Files | Job |
 |---|---|---|
-| Routing | `App.jsx` | `/`, `/login`, `/signup`, `/chat/:id?`, `/privacy`, 404. `RequireAuth` and `GuestOnly` guards. `ChatPage` is lazy-loaded. An `ErrorBoundary` wraps the app, and another wraps each message |
+| Routing | `App.jsx` | `/`, `/login`, `/signup`, `/chat/:id?`, `/learn`, `/learn/practice/:id`, `/privacy`, 404. `RequireAuth` and `GuestOnly` guards. `ChatPage` is lazy-loaded. An `ErrorBoundary` wraps the app, and another wraps each message |
 | Session | `context/AuthContext.jsx` | Calls `/auth/me` on load; exposes `user`, `login`, `register`, `confirmAge`, `logout`, `logoutEverywhere`, `updateMe`, `changePassword`, `deleteAccount` |
 | API | `lib/api.js` | Axios instance for JSON routes; `loadConfig()` (limits from `/config`); `streamChat()` reads the SSE body with `fetch` + `ReadableStream` (EventSource can't POST) |
 | Modes, help | `lib/modes.js`, `lib/learning.js` | Per mode: label, icon, hint, placeholder, starter. Help levels, follow-up chips, feedback reasons, error-paste detection. Must match `MODES` / `HELP_LEVELS` in `models/Conversation.js` |
@@ -193,7 +207,7 @@ Keyboard: Enter sends, Shift+Enter adds a line, Esc stops, `/` focuses the compo
 | Code at Nudge/Hint | 6 lines per block | `services/prompt.js` `HINT_CODE_LINE_LIMIT` |
 | JSON body | 100 kb | `app.js` |
 | History sent to Gemini | ~24,000 tokens, ≤40 messages | `services/prompt.js` `HISTORY_TOKEN_BUDGET` |
-| Chat rate | 15 / minute / user (chat and quiz) | `routes/chatRoutes.js` |
+| Chat rate | 15 / minute / user (chat, quiz, recap, exercise) | `middleware/chatLimiter.js` |
 | Login / register / password / delete rate | 20 / 15 minutes / IP | `routes/authRoutes.js` |
 | Sidebar list | 200 conversations | `conversationController.js` |
 | Search query | 100 chars | `conversationController.js` |

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { LuCircleCheck, LuCircleX } from "react-icons/lu";
+import InlineCode from "./InlineCode";
 import Markdown from "./Markdown";
 
 /**
@@ -46,7 +47,7 @@ export default function QuizCard({ quiz, onPick }) {
                 className={`flex w-full items-start gap-2.5 rounded-md border px-3 py-2.5 text-left text-[15px] transition-colors duration-[120ms] disabled:cursor-default ${tone}`}
               >
                 <span className="font-mono text-xs leading-6 opacity-70">{String.fromCharCode(97 + i)}</span>
-                <span className="min-w-0 flex-1 [&_code]:rounded-sm [&_code]:bg-raised [&_code]:px-1 [&_code]:font-mono [&_code]:text-[0.9em]">
+                <span className="min-w-0 flex-1">
                   <InlineCode text={choice} />
                 </span>
                 {isAnswer && <LuCircleCheck aria-label="Correct answer" className="mt-1 size-4 shrink-0" />}
@@ -59,16 +60,9 @@ export default function QuizCard({ quiz, onPick }) {
       {answered && (
         <p role="status" className="mt-3 text-[15px] text-text-soft">
           <strong className={correct ? "text-care" : "text-text"}>{correct ? "That's it. " : "Not quite. "}</strong>
-          {quiz.explanation}
+          <InlineCode text={quiz.explanation} />
         </p>
       )}
     </section>
-  );
-}
-
-/** Renders `backticked` parts of a short string as code, without a full Markdown pass. */
-function InlineCode({ text }) {
-  return text.split(/(`[^`]+`)/g).map((part, i) =>
-    part.startsWith("`") && part.endsWith("`") && part.length > 1 ? <code key={i}>{part.slice(1, -1)}</code> : part
   );
 }

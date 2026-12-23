@@ -43,6 +43,8 @@ The old graph-paper background on the chat column goes away: the column is plain
 - **New chat**: primary button, full width, left-aligned label with `LuSquarePen`. This is the only amber fill in the sidebar.
 - **Search**: search field variant, placeholder "Search chats", 8px below New chat. Results filter as you type (250ms debounce, as now).
 
+- **What you've learned**: a 36px `text-soft` link with `LuGraduationCap`, below search. Opens `/learn`.
+
 ### List
 - Groups in order: Pinned, Today, Yesterday, Previous 7 days, Older. Empty groups are hidden.
 - Group label: JetBrains Mono 11px, `muted`, uppercase, letter-spacing 0.06em, padding `12px 12px 4px`.

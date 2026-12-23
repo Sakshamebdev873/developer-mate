@@ -9,6 +9,9 @@ import Logo from "./components/Logo";
 import ErrorBoundary from "./components/ErrorBoundary";
 
 const ChatPage = lazy(() => import("./pages/ChatPage"));
+const LearnPage = lazy(() => import("./pages/LearnPage"));
+const ExercisePage = lazy(() => import("./pages/ExercisePage"));
+const wait = (page) => <Suspense fallback={<FullPageWait />}>{page}</Suspense>;
 
 function FullPageWait() {
   // Usually gone in under half a second; say something if the server is slow.
@@ -61,12 +64,10 @@ const router = createBrowserRouter([
       // One route for both, so the page stays mounted while a new chat gets its id.
       {
         path: "/chat/:id?",
-        element: (
-          <Suspense fallback={<FullPageWait />}>
-            <ChatPage />
-          </Suspense>
-        ),
+        element: wait(<ChatPage />),
       },
+      { path: "/learn", element: wait(<LearnPage />) },
+      { path: "/learn/practice/:id", element: wait(<ExercisePage />) },
     ],
   },
   { path: "*", element: <NotFound /> },

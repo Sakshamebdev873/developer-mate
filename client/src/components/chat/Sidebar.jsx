@@ -3,6 +3,7 @@ import { Link, NavLink } from "react-router-dom";
 import {
   LuDownload,
   LuEllipsis,
+  LuGraduationCap,
   LuLogOut,
   LuPanelLeftClose,
   LuPencil,
@@ -178,6 +179,12 @@ const Sidebar = forwardRef(function Sidebar(
             className="field h-9 pl-9 text-sm"
           />
         </label>
+        <Link
+          to="/learn"
+          className="flex h-9 items-center gap-2.5 rounded-md px-3 text-sm text-text-soft transition-colors duration-[120ms] hover:bg-raised hover:text-text"
+        >
+          <LuGraduationCap aria-hidden="true" className="size-4" /> What you&apos;ve learned
+        </Link>
       </div>
 
       <nav aria-label="Your chats" className="thin-scroll flex-1 overflow-y-auto px-2 pb-4">

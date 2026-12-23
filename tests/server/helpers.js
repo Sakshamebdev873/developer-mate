@@ -9,7 +9,11 @@ export const fake = {
   replies: [],
   calls: [],
   error: null,
+  recap: null, // overrides fields of the next recaps
+  exercise: undefined, // set to null for "this concept doesn't fit an exercise"
   reset() {
+    this.recap = null;
+    this.exercise = undefined;
     this.replies = [];
     this.calls = [];
     this.error = null;
@@ -34,7 +38,38 @@ export const geminiMock = () => ({
     choices: ["1", "2", "3"],
     answer: 1,
     explanation: "Two items.",
+    concept: "list length",
     usage: { input: 3, output: 3, thoughts: 0, cached: 0 },
+  })),
+  generateRecap: vi.fn(async () => {
+    if (fake.error) throw fake.error;
+    return {
+      learned: "Lists start at `0`.",
+      mistake: "",
+      fix: "",
+      practise: "Index a list backwards.",
+      concepts: ["list indexing"],
+      language: "python",
+      usage: { input: 3, output: 3, thoughts: 0, cached: 0 },
+      ...fake.recap,
+    };
+  }),
+  generateExercise: vi.fn(async () => ({
+    usage: { input: 3, output: 3, thoughts: 0, cached: 0 },
+    exercise:
+      fake.exercise === undefined
+        ? {
+            title: "Last item",
+            task: "Write `last(items)`.",
+            starter: "def last(items):\n    pass",
+            solution: "def last(items):\n    return items[-1]",
+            checks: [
+              { call: "last([1, 2])", expected: "2" },
+              { call: "last([5])", expected: "5" },
+            ],
+            hints: ["Count from the end."],
+          }
+        : fake.exercise,
   })),
   describeGeminiError: (err) => (err?.blocked ? "blocked" : err?.timedOut ? "timeout" : "gemini failed"),
 });
