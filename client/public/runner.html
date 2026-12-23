@@ -74,8 +74,8 @@
       `;
 
       const PY_WORKER = `
-        importScripts("${PYODIDE}pyodide.js");
-        const ready = loadPyodide({ indexURL: "${PYODIDE}" });
+        const ready = import("${PYODIDE}pyodide.mjs").then((m) => m.loadPyodide({ indexURL: "${PYODIDE}" }));
+        ready.catch(() => {}); // reported when code is run
         // Keep only the learner's frames: Pyodide adds its own internals to every traceback.
         const cleanTraceback = (msg) => {
           const lines = String(msg).split("\\n");
@@ -85,7 +85,7 @@
         };
         self.onmessage = async (e) => {
           let py;
-          try { py = await ready; } catch (err) { postMessage({ type: "done", error: "Couldn't load Python: " + err.message }); return; }
+          try { py = await ready; } catch (err) { postMessage({ type: "done", loadFailed: true, error: "Couldn't load Python: " + err.message }); return; }
           postMessage({ type: "started" });
           py.setStdout({ batched: (t) => postMessage({ type: "stdout", text: t + "\\n" }) });
           py.setStderr({ batched: (t) => postMessage({ type: "stderr", text: t + "\\n" }) });
@@ -116,7 +116,9 @@
         try {
           if (language === "python") {
             if (!pyWorker) post({ type: "status", text: "Loading Python (the first run downloads about 10 MB)…" });
-            pyWorker ??= workerFrom(PY_WORKER);
+            // Pyodide refuses to run in a classic worker, so this one has to be a module. Browsers
+            // don't allow blob: module workers in a sandboxed frame, but they do allow data: ones.
+            pyWorker ??= new Worker("data:text/javascript;charset=utf-8," + encodeURIComponent(PY_WORKER), { type: "module" });
             worker = pyWorker;
           } else {
             worker = workerFrom(JS_WORKER); // a fresh one each run, so nothing carries over between runs
@@ -128,12 +130,15 @@
 
         worker.onmessage = (m) => {
           post(m.data);
+          // Start afresh next time if Python didn't load, so a dropped connection isn't permanent.
+          if (m.data.loadFailed) pyWorker = null;
           if (m.data.type === "done" && worker !== pyWorker) worker.terminate();
         };
         worker.onerror = (err) => {
           err.preventDefault?.();
-          post({ type: "done", error: err.message || "The code couldn't run." });
-          if (worker === pyWorker) pyWorker = null;
+          const isPython = worker === pyWorker;
+          post({ type: "done", error: (isPython ? "Couldn't load Python: " : "") + (err.message || "the code couldn't run.") });
+          if (isPython) pyWorker = null;
           worker.terminate();
         };
         worker.postMessage(code);

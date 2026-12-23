@@ -22,7 +22,7 @@ import { HELP_LEVELS, MODES } from "./models/Conversation.js";
 const RUNNER_CSP = [
   "default-src 'none'",
   "script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https://cdn.jsdelivr.net",
-  "worker-src blob:",
+  "worker-src blob: data:", // JavaScript runs in a blob: worker, Python in a data: module worker
   "connect-src https://cdn.jsdelivr.net",
   "style-src 'unsafe-inline'",
   "frame-ancestors 'self'",

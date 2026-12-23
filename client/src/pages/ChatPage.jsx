@@ -618,7 +618,9 @@ export default function ChatPage() {
             </button>
           </header>
 
-          <div ref={scrollRef} onScroll={onScroll} className="thin-scroll flex flex-1 flex-col overflow-y-auto px-4 sm:px-6">
+          {/* `relative` keeps absolutely positioned children (sr-only text) inside this scroll area.
+              Without it they stretch the page itself, which then scrolls as well. */}
+          <div ref={scrollRef} onScroll={onScroll} className="thin-scroll relative flex flex-1 flex-col overflow-y-auto px-4 sm:px-6">
             {loadingConversation ? (
               <div className="mx-auto w-full max-w-[46rem] space-y-4 py-8" role="status" aria-label="Loading chat">
                 <div className="skeleton ml-auto h-12 w-1/2 rounded-lg" />
