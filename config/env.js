@@ -9,6 +9,15 @@ if (missing.length && process.env.NODE_ENV !== "test") {
   process.exit(1);
 }
 
+// The example secret is public: anyone could sign their own login with it.
+if (process.env.NODE_ENV === "production") {
+  if (process.env.JWT_SECRET === "change-me-to-a-long-random-string") {
+    console.error("JWT_SECRET is still the example value from .env.example. Set it to a long random string.");
+    process.exit(1);
+  }
+  if (process.env.JWT_SECRET.length < 32) console.warn("JWT_SECRET is short. Use at least 32 random characters.");
+}
+
 const int = (name, fallback) => {
   const n = Number.parseInt(process.env[name] ?? "", 10);
   return Number.isFinite(n) && n >= 0 ? n : fallback;

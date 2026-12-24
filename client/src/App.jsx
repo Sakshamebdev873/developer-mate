@@ -6,7 +6,7 @@ import AuthPage from "./pages/AuthPage";
 import NotFound from "./pages/NotFound";
 import Privacy from "./pages/Privacy";
 import Logo from "./components/Logo";
-import ErrorBoundary from "./components/ErrorBoundary";
+import ErrorBoundary, { CrashPage } from "./components/ErrorBoundary";
 
 const ChatPage = lazy(() => import("./pages/ChatPage"));
 const LearnPage = lazy(() => import("./pages/LearnPage"));
@@ -49,28 +49,33 @@ function GuestOnly() {
 }
 
 const router = createBrowserRouter([
-  { path: "/", element: <Landing /> },
-  { path: "/privacy", element: <Privacy /> },
   {
-    element: <GuestOnly />,
+    errorElement: <CrashPage />,
     children: [
-      { path: "/login", element: <AuthPage mode="login" /> },
-      { path: "/signup", element: <AuthPage mode="signup" /> },
-    ],
-  },
-  {
-    element: <RequireAuth />,
-    children: [
-      // One route for both, so the page stays mounted while a new chat gets its id.
+      { path: "/", element: <Landing /> },
+      { path: "/privacy", element: <Privacy /> },
       {
-        path: "/chat/:id?",
-        element: wait(<ChatPage />),
+        element: <GuestOnly />,
+        children: [
+          { path: "/login", element: <AuthPage mode="login" /> },
+          { path: "/signup", element: <AuthPage mode="signup" /> },
+        ],
       },
-      { path: "/learn", element: wait(<LearnPage />) },
-      { path: "/learn/practice/:id", element: wait(<ExercisePage />) },
+      {
+        element: <RequireAuth />,
+        children: [
+          // One route for both, so the page stays mounted while a new chat gets its id.
+          {
+            path: "/chat/:id?",
+            element: wait(<ChatPage />),
+          },
+          { path: "/learn", element: wait(<LearnPage />) },
+          { path: "/learn/practice/:id", element: wait(<ExercisePage />) },
+        ],
+      },
+      { path: "*", element: <NotFound /> },
     ],
   },
-  { path: "*", element: <NotFound /> },
 ]);
 
 export default function App() {

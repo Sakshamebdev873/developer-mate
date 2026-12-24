@@ -11,7 +11,9 @@ export const fake = {
   error: null,
   recap: null, // overrides fields of the next recaps
   exercise: undefined, // set to null for "this concept doesn't fit an exercise"
+  truncated: false, // the reply hits the length limit
   reset() {
+    this.truncated = false;
     this.recap = null;
     this.exercise = undefined;
     this.replies = [];
@@ -27,6 +29,7 @@ export const geminiMock = () => ({
     const chunks = fake.replies.shift() ?? ["Hello ", "there."];
     args.info.model = "gemini-test-001";
     args.info.usage = { input: 10, output: 5, thoughts: 2, cached: 0 };
+    if (fake.truncated) args.info.truncated = true;
     for (const c of chunks) {
       if (args.signal?.aborted) return;
       yield c;

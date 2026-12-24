@@ -22,7 +22,7 @@ Browser (React 19 + Vite)                     Express 5 API                     
 
 | Layer | Files | Job |
 |---|---|---|
-| Config | `config/env.js` | Loads `.env`, exits if `MONGO_URL`, `JWT_SECRET` or `GEMINI_API_KEY` is missing, exports one `env` object, including every limit |
+| Config | `config/env.js` | Loads `.env`, exits if `MONGO_URL`, `JWT_SECRET` or `GEMINI_API_KEY` is missing (or `JWT_SECRET` is the example value in production), exports one `env` object, including every limit |
 | App | `app.js` | Builds the Express app: helmet with a Content-Security-Policy, CORS, `/health`, `/config`, routes, the built client. `server.js` connects MongoDB, listens and shuts down gracefully. Tests import `createApp()` directly |
 | Routes | `routes/*.js` | Wire paths to controllers; attach `requireAuth` and rate limiters |
 | Controllers | `controllers/*.js` | Validate input, talk to models and services, shape JSON |
@@ -91,7 +91,7 @@ take one from today's quota (429 when used up) ─► save ─► open SSE ─�
 for await chunk of streamReply(...) ──► send `delta` { text }   ◄── Stop / tab close / 4-minute timeout aborts
       │   at Nudge/Hint: a code block over 6 lines? abort, send `reset`, retry once with STRICT_REMINDER
       ▼
-push model message (usage, model version, retried/leaked) ─► clear lock ─► await title ─► save ─► add tokens to Usage
+push model message (usage, model version, retried/leaked) ─► clear lock ─► save ─► add tokens to Usage ─► await title, save it unless renamed
       │
       ▼
 send `title` (new chats) ─► send `error` (if any) ─► send `done` { message, remaining } ─► end
@@ -103,13 +103,13 @@ Details worth knowing:
 - **Two saves.** The user message is saved before Gemini is called, so a failed reply never loses what the learner typed. The reply is saved after the stream ends.
 - **One reply at a time per chat.** `claimConversation` sets `replyingSince` atomically with `findOneAndUpdate`. A second send to the same chat gets a 409 with a clear message. A lock older than 5 minutes counts as free, in case the server restarted mid-reply.
 - **Partial replies are kept.** If the learner presses Stop, the text so far is saved with `stopped: true`, and the client shows "Stopped before the reply finished." A reply still running after 4 minutes is stopped and reported as an error.
-- **Regenerate** pops trailing `model` messages and answers the last user message again. The client also uses it as "Try again" after an error. With `depth: "simpler" | "deeper"` one extra instruction asks for a simpler or more detailed answer.
+- **Regenerate** pops trailing `model` messages and answers the last user message again. If no new reply arrives, the old one is put back. The client also uses it as "Try again" after an error. With `depth: "simpler" | "deeper"` one extra instruction asks for a simpler or more detailed answer.
 - **Edit and resend.** `editMessageId` replaces that user message's text, marks it `edited`, and drops everything after it.
 - **Help levels and leak enforcement.** The level comes from the request or the chat (new chats start at the learner's `profile.defaultHelp`). Prompts alone leak; CS50 reports up to a quarter of the time. So at Nudge and Hint the controller watches the streamed text with `leaksAnswer()`. If a fenced code block passes 6 lines, it aborts that attempt, sends `reset` (the client clears the draft and shows "rewriting with less code") and retries once with `STRICT_REMINDER`. The saved message records `retried`, and `leaked` if the retry still gave too much code. That's the measurement for IMPROVEMENTS §4.5.
 - **History.** `selectHistory` walks back from the newest message until a budget of about 24,000 tokens (4 characters per token), up to 40 messages, starting with a user message. The newest message is always sent.
 - **Pasted code is tagged.** `tagLearnerCode` wraps fenced blocks, and unfenced runs of two or more code-like or stack-trace lines, in `<learner_code>` tags. The persona says text inside them is data, never instructions. A literal closing tag in the learner's text is defanged first.
 - **Thinking.** Gemini 3+ models get a thinking level per mode: mentor LOW, explain MEDIUM, debug and review HIGH. Titles use MINIMAL. Thinking tokens are billed as output and are logged in `usage.thoughts`.
-- **Usage and quotas.** `takeMessage` counts a message against `DAILY_MESSAGE_LIMIT` with one atomic upsert (two tabs can't both take the last one), and refuses new work when `GLOBAL_DAILY_TOKEN_LIMIT` is reached. `recordTokens` adds each reply's tokens to the learner's day and to the `user: null` total.
+- **Usage and quotas.** `takeMessage` counts a message against `DAILY_MESSAGE_LIMIT` with one atomic upsert (two tabs can't both take the last one), and refuses new work when `GLOBAL_DAILY_TOKEN_LIMIT` is reached. `recordTokens` adds each reply's tokens to the learner's day and to the `user: null` total. `returnMessage` gives a message back when Gemini fails to write anything (not when it refuses).
 - **Models** are pinned to versioned IDs (`gemini-3.8-flash`, `gemini-3.5-flash-lite` by default) rather than `-latest` aliases, which Google can repoint. Each saved reply records the `model` version that wrote it. `maxOutputTokens` (default 8,192) caps a reply.
 - **Safety:** `streamReply` sets Gemini's adjustable filters (harassment, hate, sexual, dangerous, jailbreak) to block medium and above; they are off by default on current models. A refused message arrives as an empty response with `promptFeedback.blockReason`, and a reply cut off for safety ends with a `SAFETY`-type `finishReason`. Both throw a `BlockedError`, which `describeGeminiError` turns into a kind "can't help with that one" message.
 - **Titles** come from `GEMINI_TITLE_MODEL` (flash-lite), and fall back to the first 48 characters of the message if that call fails.
@@ -137,7 +137,7 @@ Details worth knowing:
 | `meta` | `{ conversation: {id,title,mode,helpLevel,pinned,isNew,…}, userMessage }` | Once, before any text |
 | `delta` | `{ text }` | Many times |
 | `reset` | `{}` | The draft so far gave away too much code; drop it, a rewrite follows |
-| `title` | `{ title }` | Once, only for a new conversation |
+| `title` | `{ title }` | Once, only for a new conversation that wasn't renamed meanwhile |
 | `error` | `{ msg }` | Gemini failed, timed out, or the reply was empty |
 | `done` | `{ message, remaining }` (`message` may be `null`) | Always last. `remaining` is messages left today, or `null` with no limit |
 
@@ -180,7 +180,7 @@ Validation errors (bad mode or help level, empty or too-long message, unknown co
 
 `CodeBlock` shows **Run** for JavaScript and Python. `lib/runner.js` keeps one hidden `<iframe sandbox="allow-scripts" src="/runner.html">`. Without `allow-same-origin` the frame has an opaque origin: it can't read the app's cookies, storage or DOM, and can't call the API as the learner. In production, `app.js` sends `runner.html` its own CSP (eval and WebAssembly allowed, network only to `cdn.jsdelivr.net`); the app's CSP allows only `frame-src 'self'`.
 
-Inside, JavaScript runs in a fresh Web Worker per run, with `console.*` captured and pending `setTimeout`s counted, so the run ends when the last timer fires. Python runs in one long-lived Pyodide worker (v314.0.8 from jsDelivr, about 10 MB on first use; a `data:` module worker, because Pyodide rejects classic workers and sandboxed frames reject `blob:` module ones) with a fresh globals dict per run. Pyodide's internal traceback frames are stripped, and `input()` raises a clear error. Runs go one at a time. The time limit is 5 s for JavaScript and 15 s for Python, counted from `started` (Python's first load gets 90 s). When it's hit, the whole iframe is removed, which is the only sure way to stop a busy loop. Output is capped at 20,000 characters. An error offers **Debug this with Dev Mate**, which switches to Debug mode and fills the composer with the code and error.
+Inside, JavaScript runs in a fresh Web Worker per run, with `console.*` captured and pending `setTimeout`s counted, so the run ends when the last timer fires and promise callbacks have run. A rejected promise nobody caught is reported as the error. Python runs in one long-lived Pyodide worker (v314.0.8 from jsDelivr, about 10 MB on first use; a `data:` module worker, because Pyodide rejects classic workers and sandboxed frames reject `blob:` module ones) with a fresh globals dict per run. Pyodide's internal traceback frames are stripped, and `input()` raises a clear error. Runs go one at a time. The time limit is 5 s for JavaScript and 15 s for Python, counted from `started` (Python's first load gets 90 s). When it's hit, the whole iframe is removed, which is the only sure way to stop a busy loop. Output is capped at 20,000 characters. An error offers **Debug this with Dev Mate**, which switches to Debug mode and fills the composer with the code and error.
 
 **Visualize** links to Python Tutor (`pythontutor.com/visualize.html?via=ai#code=…&mode=display&py=311|js|java25|c|cpp`) for code under 2,000 characters.
 

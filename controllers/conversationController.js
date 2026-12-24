@@ -4,8 +4,9 @@ import { badRequest, notFound } from "../utils/errors.js";
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const LIST_FIELDS = "title mode helpLevel pinned updatedAt createdAt";
 
+// Ids can come from a JSON body, so make sure they're strings and not query operators.
 export const findOwnConversation = async (userId, id) => {
-  const conversation = await Conversation.findOne({ _id: id, user: userId, deletedAt: null });
+  const conversation = await Conversation.findOne({ _id: String(id), user: userId, deletedAt: null });
   if (!conversation) throw notFound("That conversation doesn't exist or was deleted.");
   return conversation;
 };
@@ -78,7 +79,7 @@ export const restoreConversation = async (req, res) => {
   const c = await Conversation.findOneAndUpdate(
     { _id: req.params.id, user: req.userId, deletedAt: { $ne: null } },
     { $unset: { deletedAt: "" } },
-    { new: true, timestamps: false }
+    { returnDocument: "after", timestamps: false }
   );
   if (!c) throw notFound("That conversation can't be restored any more.");
   res.json({ conversation: serialize(c, { withMessages: false }) });

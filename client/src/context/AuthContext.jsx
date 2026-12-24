@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { api } from "../lib/api";
+import { api, onSessionEnded } from "../lib/api";
 
 const AuthContext = createContext(null);
 
@@ -15,6 +15,9 @@ export function AuthProvider({ children }) {
       .then(({ data }) => setUser(data.user ?? null))
       .catch(() => setUser(null));
   }, []);
+
+  // A session that ends while the app is open goes to the login page instead of failing at every click.
+  useEffect(() => onSessionEnded(() => setUser(null)), []);
 
   const login = useCallback(async (credentials) => {
     const { data } = await api.post("/auth/login", credentials);

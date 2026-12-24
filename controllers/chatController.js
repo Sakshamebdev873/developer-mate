@@ -6,7 +6,7 @@ import { findOwnConversation, serialize, serializeMessage } from "./conversation
 import { describeGeminiError, generateQuiz, generateTitle, streamReply } from "../services/gemini.js";
 import { DEPTH_INSTRUCTIONS, leaksAnswer } from "../services/prompt.js";
 import { knownConcepts, recurringConcepts } from "../services/learning.js";
-import { addUsage, recordTokens, remainingToday, takeMessage } from "../services/usage.js";
+import { addUsage, recordTokens, remainingToday, returnMessage, takeMessage } from "../services/usage.js";
 
 export const MAX_MESSAGE_LENGTH = env.limits.maxMessageLength;
 // A reply that runs longer than this is stopped, so an abandoned or looping reply can't run up cost.
@@ -22,13 +22,13 @@ const DEPTHS = Object.keys(DEPTH_INSTRUCTIONS);
 async function claimConversation(userId, id) {
   const claimed = await Conversation.findOneAndUpdate(
     {
-      _id: id,
+      _id: String(id),
       user: userId,
       deletedAt: null,
       $or: [{ replyingSince: null }, { replyingSince: { $lt: new Date(Date.now() - STALE_LOCK_MS) } }],
     },
     { $set: { replyingSince: new Date() } },
-    { new: true, timestamps: false }
+    { returnDocument: "after", timestamps: false }
   );
   if (claimed) return claimed;
   await findOwnConversation(userId, id); // 404 if it doesn't exist
@@ -45,12 +45,12 @@ const release = (id) =>
  *   meta   { conversation, userMessage }   once, before any text
  *   delta  { text }                        many times
  *   reset  {}                              throw away the text so far (the reply is being rewritten)
- *   title  { title }                       once, for a new conversation
+ *   title  { title }                       once, for a new conversation (unless it was renamed meanwhile)
  *   error  { msg }                         if Gemini fails
  *   done   { message, remaining }          the saved reply, and messages left today
  *
  * `regenerate: true` drops the last reply and answers the last user message again (also "Try again"
- * after an error). With `depth: "simpler" | "deeper"` the new reply is simpler or more detailed.
+ * after an error); if no new reply arrives, the old one is put back. With `depth: "simpler" | "deeper"` the new reply is simpler or more detailed.
  * `editMessageId` replaces that user message with `message`, drops everything after it, and answers it.
  */
 export const sendMessage = async (req, res) => {
@@ -86,6 +86,7 @@ export const sendMessage = async (req, res) => {
   }
 
   let remaining;
+  const replaced = []; // replies a regenerate drops, kept in case no new one arrives
   try {
     if (mode) conversation.mode = mode;
     if (helpLevel) conversation.helpLevel = helpLevel;
@@ -99,7 +100,7 @@ export const sendMessage = async (req, res) => {
       edited.edited = true;
       conversation.messages.splice(index + 1);
     } else if (regenerate) {
-      while (conversation.messages.at(-1)?.role === "model") conversation.messages.pop();
+      while (conversation.messages.at(-1)?.role === "model") replaced.unshift(conversation.messages.pop().toObject());
       if (!conversation.messages.length) throw badRequest("There's nothing to regenerate yet.");
     } else {
       conversation.messages.push({ role: "user", content: message, mode: conversation.mode });
@@ -160,6 +161,7 @@ export const sendMessage = async (req, res) => {
   let retried = false;
   let usage = null;
   let modelVersion;
+  let truncated = false;
 
   // At Nudge and Hint the prompt asks for no solution code, but prompts alone leak (CS50 reports up
   // to a quarter of the time). If a long code block starts to appear, throw that draft away and try
@@ -200,6 +202,7 @@ export const sendMessage = async (req, res) => {
     }
     usage = addUsage(usage, info.usage);
     modelVersion = info.model ?? modelVersion;
+    truncated = Boolean(info.truncated);
     if (!restart || controller.signal.aborted) break;
     retried = true;
     text = "";
@@ -209,36 +212,54 @@ export const sendMessage = async (req, res) => {
   if (timedOut) failure = { timedOut: true };
 
   const stopped = controller.signal.aborted && !timedOut;
+  const written = Boolean(text.trim());
+  let errorMsg = null;
+  if (failure) errorMsg = describeGeminiError(failure);
+  else if (!written && !stopped) errorMsg = "Gemini returned an empty reply. Try regenerating it.";
+
   let reply = null;
-  if (text.trim()) {
+  if (written) {
     conversation.messages.push({
       role: "model",
       content: text,
       mode: conversation.mode,
       helpLevel: level,
       model: modelVersion,
-      stopped: stopped || Boolean(failure),
+      stopped: stopped || truncated || Boolean(failure),
       usage: usage ?? undefined,
       retried: retried || undefined,
       leaked: (retried && leaksAnswer(text, level)) || undefined,
     });
     reply = conversation.messages.at(-1);
+  } else if (replaced.length) {
+    conversation.messages.push(...replaced);
+    reply = conversation.messages.at(-1);
   }
-  if (titlePromise) conversation.title = await titlePromise;
   conversation.replyingSince = undefined;
   try {
     await conversation.save();
   } catch (err) {
     console.error("Couldn't save the reply:", err.message);
     await release(conversation._id);
-    if (!failure) failure = err;
+    errorMsg ??= "Dev Mate couldn't save this reply. Try again.";
     reply = null;
   }
-  recordTokens(req.userId, usage);
+  await recordTokens(req.userId, usage);
+  // Nothing was written and it's not their doing, so it doesn't count.
+  if (errorMsg && !written && !failure?.blocked) remaining = await returnMessage(req.userId);
 
-  if (titlePromise) send("title", { title: conversation.title });
-  if (failure) send("error", { msg: describeGeminiError(failure) });
-  else if (!reply && !stopped) send("error", { msg: "Gemini returned an empty reply. Try regenerating it." });
+  // The reply is saved and the chat is free by now, so a slow title holds nothing up. Matching on the
+  // first title keeps one the learner typed in the meantime.
+  if (titlePromise) {
+    const title = await titlePromise;
+    const result = await Conversation.updateOne(
+      { _id: conversation._id, title: conversation.title },
+      { $set: { title } },
+      { timestamps: false }
+    ).catch((err) => console.error("Couldn't save the title:", err.message));
+    if (result?.matchedCount) send("title", { title });
+  }
+  if (errorMsg) send("error", { msg: errorMsg });
 
   send("done", { message: reply && serializeMessage(reply), remaining });
   clearInterval(heartbeat);
@@ -270,7 +291,7 @@ export const createQuiz = async (req, res) => {
     .reverse()
     .find((m) => m.role === "user")?.content;
 
-  await takeMessage(req.userId);
+  const remaining = await takeMessage(req.userId);
   let quiz;
   try {
     quiz = await generateQuiz({
@@ -281,6 +302,7 @@ export const createQuiz = async (req, res) => {
     });
   } catch (err) {
     console.error("Quiz generation failed:", err.status ?? "", err.message);
+    if (!err.blocked) await returnMessage(req.userId);
     throw new AppError(err.status || err.blocked ? describeGeminiError(err) : "Dev Mate couldn't write a question for this one. Try again.", 502);
   }
   recordTokens(req.userId, quiz.usage);
@@ -292,5 +314,5 @@ export const createQuiz = async (req, res) => {
     { timestamps: false }
   );
   reply.quiz = quiz;
-  res.json({ message: serializeMessage(reply) });
+  res.json({ message: serializeMessage(reply), remaining });
 };

@@ -146,7 +146,8 @@ export function selectHistory(messages, budget = HISTORY_TOKEN_BUDGET) {
 
 // ---------- pasted code ----------
 
-const FENCE = /^\s*(```|~~~)/;
+// "```code```" on one line is inline code, not the start of a block.
+const FENCE = /^\s*(```[^`]*$|~~~)/;
 const CODEISH =
   /[;{}]\s*$|^\s{2,}\S|^\s*(def |class |function |const |let |var |import |from \S+ import|return\b|if\s*\(|for\s*\(|while\s*\(|#include|public |print\(|console\.)|Traceback \(most recent call last\)|^\s+at \S+|^\s*File ".*", line \d+|^\s*\w*(Error|Exception)\b.*:/;
 

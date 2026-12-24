@@ -17,20 +17,34 @@ import { migrateLegacySessions } from "../services/legacyMigration.js";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const UNDER_18_MSG = "Dev Mate is for people 18 and over. Confirm your age to continue.";
 const MIN_PASSWORD = 8;
+// bcrypt ignores everything after 72 bytes, so a longer password would be weaker than it looks.
+const MAX_PASSWORD_BYTES = 72;
+const EMAIL_TAKEN_MSG = "An account with this email already exists. Log in instead.";
+
+const checkNewPassword = (password) => {
+  if (password.length < MIN_PASSWORD) throw badRequest(`Use a password with at least ${MIN_PASSWORD} characters.`);
+  if (Buffer.byteLength(password) > MAX_PASSWORD_BYTES) {
+    throw badRequest(`Use a password with at most ${MAX_PASSWORD_BYTES} characters (fewer with accents or emoji).`);
+  }
+};
 
 export const register = async (req, res) => {
-  const name = String(req.body?.name ?? "").trim();
+  const name = String(req.body?.name ?? "").trim().slice(0, 60);
   const email = String(req.body?.email ?? "").trim().toLowerCase();
   const password = String(req.body?.password ?? "");
 
   if (!name) throw badRequest("Enter your name.");
   if (!EMAIL_RE.test(email)) throw badRequest("Enter a valid email address.");
-  if (password.length < MIN_PASSWORD) throw badRequest(`Use a password with at least ${MIN_PASSWORD} characters.`);
+  checkNewPassword(password);
   if (req.body?.adult !== true) throw badRequest(UNDER_18_MSG);
 
-  if (await User.exists({ email })) throw conflict("An account with this email already exists. Log in instead.");
+  if (await User.exists({ email })) throw conflict(EMAIL_TAKEN_MSG);
 
-  const user = await User.create({ name, email, password: await hashPassword(password), ageConfirmedAt: new Date() });
+  const user = await User.create({ name, email, password: await hashPassword(password), ageConfirmedAt: new Date() }).catch((err) => {
+    // Two sign-ups at once (a double click): both passed the check above, the unique index stopped this one.
+    if (err?.code === 11000) throw conflict(EMAIL_TAKEN_MSG);
+    throw err;
+  });
   await setAuthCookie(res, user);
   res.status(StatusCodes.CREATED).json({ user: user.toPublic() });
 };
@@ -124,7 +138,7 @@ export const updateMe = async (req, res) => {
 export const changePassword = async (req, res) => {
   const current = String(req.body?.current ?? "");
   const next = String(req.body?.next ?? "");
-  if (next.length < MIN_PASSWORD) throw badRequest(`Use a new password with at least ${MIN_PASSWORD} characters.`);
+  checkNewPassword(next);
 
   const user = await User.findById(req.userId).select("+password");
   if (!user) throw unauthenticated();

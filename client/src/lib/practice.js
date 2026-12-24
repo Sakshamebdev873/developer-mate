@@ -42,6 +42,7 @@ const JS_HARNESS = `
   };
   const __dmShow = (v) => {
     if (typeof v === "function") return "a function";
+    if (typeof v === "number") return String(v); // JSON turns NaN into null
     try { return JSON.stringify(v) ?? String(v); } catch { return String(v); }
   };
   for (const __dmC of JSON.parse(CHECKS)) {

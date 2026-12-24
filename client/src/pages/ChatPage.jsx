@@ -73,10 +73,13 @@ export default function ChatPage() {
   }, []);
 
   // ---------- sidebar list ----------
+  const listRequest = useRef(0);
   const loadList = useCallback(async (q = "") => {
+    const request = ++listRequest.current;
     try {
       const { data } = await api.get("/conversations", { params: q ? { q } : {} });
-      setConversations(data.conversations);
+      // While typing in the search box, a slow older answer must not replace a newer one.
+      if (request === listRequest.current) setConversations(data.conversations);
     } catch {
       /* keep the current list; the next action will surface errors */
     } finally {
@@ -94,14 +97,9 @@ export default function ChatPage() {
   const defaultHelpRef = useRef(defaultHelp);
   defaultHelpRef.current = defaultHelp;
 
-  const reloadActive = useCallback(async (cid) => {
-    try {
-      const { data } = await api.get(`/conversations/${cid}`);
-      setActive((prev) => (prev?.id === cid ? data.conversation : prev));
-    } catch {
-      /* the next action will surface errors */
-    }
-  }, []);
+  const applyRemaining = (remaining) => {
+    if (remaining != null) setUsage((u) => (u?.limit ? { ...u, remaining, used: u.limit - remaining } : u));
+  };
 
   // ---------- load the conversation in the URL ----------
   useEffect(() => {
@@ -153,7 +151,7 @@ export default function ChatPage() {
     if (!linkMode && !prompt && !linkHelp) return;
     if (MODES.some((m) => m.id === linkMode)) setMode(linkMode);
     if (HELP_LEVELS.some((h) => h.id === linkHelp)) setHelpLevel(linkHelp);
-    if (prompt) requestAnimationFrame(() => composerRef.current?.fill(prompt.slice(0, 4000)));
+    if (prompt) requestAnimationFrame(() => composerRef.current?.fill(prompt.slice(0, DEFAULT_CONFIG.maxMessageLength)));
     setSearchParams({}, { replace: true });
   }, [id, searchParams, setSearchParams]);
 
@@ -196,7 +194,10 @@ export default function ChatPage() {
     abortRef.current = controller;
     const userTmp = message && !editMessageId ? { id: tmpId("u"), role: "user", content: message } : null;
     const replyId = tmpId("m");
+    const before = active;
     let metaReceived = false;
+    let received = ""; // the reply so far
+    let failed = false;
     let conversationId = active?.id ?? null;
 
     const patchMessages = (fn) => setActive((prev) => (prev ? { ...prev, messages: fn(prev.messages) } : prev));
@@ -240,36 +241,48 @@ export default function ChatPage() {
               navigate(`/chat/${conversation.id}`);
             }
           },
-          onDelta: ({ text }) =>
-            patchMessages((msgs) => msgs.map((m) => (m.id === replyId ? { ...m, content: m.content + text } : m))),
+          onDelta: ({ text }) => {
+            received += text;
+            patchMessages((msgs) => msgs.map((m) => (m.id === replyId ? { ...m, content: m.content + text } : m)));
+          },
           // The server threw the draft away (too much code for this help level) and is rewriting it.
-          onReset: () =>
-            patchMessages((msgs) => msgs.map((m) => (m.id === replyId ? { ...m, content: "", rewriting: true } : m))),
+          onReset: () => {
+            received = "";
+            patchMessages((msgs) => msgs.map((m) => (m.id === replyId ? { ...m, content: "", rewriting: true } : m)));
+          },
           onTitle: ({ title }) => {
             setActive((prev) => (prev?.id === conversationId ? { ...prev, title } : prev));
             setConversations((list) => list.map((c) => (c.id === conversationId ? { ...c, title } : c)));
           },
-          onError: ({ msg }) => setError(msg),
+          onError: ({ msg }) => {
+            failed = true;
+            setError(msg);
+          },
           onDone: ({ message: saved, remaining }) => {
             patchMessages((msgs) =>
               saved ? msgs.map((m) => (m.id === replyId ? saved : m)) : msgs.filter((m) => m.id !== replyId),
             );
-            if (remaining != null) setUsage((u) => (u?.limit ? { ...u, remaining, used: u.limit - remaining } : u));
+            applyRemaining(remaining);
             // One polite announcement instead of a live region that re-reads the whole chat.
-            if (saved) setAnnouncement(saved.stopped ? "Dev Mate's reply stopped early." : "Dev Mate replied.");
+            if (saved && !failed) setAnnouncement(saved.stopped ? "Dev Mate's reply stopped early." : "Dev Mate replied.");
           },
         },
         controller.signal,
       );
     } catch (err) {
-      if (err.name === "AbortError") {
-        // Stopped: keep what arrived. The server saves the same partial reply.
+      const stopped = err.name === "AbortError";
+      if (!stopped && !metaReceived) {
+        // The server refused or never saw this, so show the chat as it was and put the message back in the box.
+        setActive((prev) => (prev && before ? { ...prev, messages: before.messages } : before));
+        if (message && !editMessageId) composerRef.current?.fill(message);
+      } else if (received.trim() || (stopped && !regenerate)) {
+        // Keep what arrived. The server saves the same partial reply.
         patchMessages((msgs) => msgs.map((m) => (m.id === replyId ? { ...m, stopped: true } : m)));
       } else {
-        patchMessages((msgs) => msgs.filter((m) => m.id !== replyId && (metaReceived || m.id !== userTmp?.id)));
-        // The server never saw this message, so put it back in the box (or undo the optimistic edit).
-        if (!metaReceived && editMessageId && conversationId) reloadActive(conversationId);
-        else if (!metaReceived && message) composerRef.current?.fill(message);
+        // Nothing arrived. For a regenerate, the server puts the old reply back too.
+        patchMessages((msgs) => (regenerate ? before.messages : msgs.filter((m) => m.id !== replyId)));
+      }
+      if (!stopped) {
         if (err.status === 429)
           api
             .get("/chat/usage")
@@ -360,7 +373,7 @@ export default function ChatPage() {
     try {
       const { data } = await api.post("/learning/recap", { conversationId: cid });
       setActive((prev) => (prev?.id === cid ? { ...prev, recap: data.recap } : prev));
-      if (data.remaining != null) setUsage((u) => (u?.limit ? { ...u, remaining: data.remaining, used: u.limit - data.remaining } : u));
+      applyRemaining(data.remaining);
     } catch (err) {
       notify(errorMessage(err));
     } finally {
@@ -433,6 +446,7 @@ export default function ChatPage() {
         setActive((prev) =>
           prev?.id === cid ? { ...prev, messages: prev.messages.map((m) => (m.id === messageId ? data.message : m)) } : prev,
         );
+        applyRemaining(data.remaining);
       } catch (err) {
         notify(errorMessage(err));
       }

@@ -1,9 +1,33 @@
 import { describe, expect, it, vi } from "vitest";
-import { parseEvent, streamChat } from "../api";
+import { onSessionEnded, parseEvent, streamChat } from "../api";
 import { splitCare, stripCare } from "../care";
 import { chatToMarkdown } from "../exportChat";
 import { looksLikeError, nextHelp } from "../learning";
 import { runnableLanguage, visualizeUrl } from "../runner";
+
+describe("streamChat failures", () => {
+  const reply = (text) => vi.stubGlobal("fetch", vi.fn(async () => new Response(text, { status: 200 })));
+
+  it("says so when the server can't be reached or the connection drops", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("Failed to fetch"))));
+    await expect(streamChat({}, {})).rejects.toThrow(/Can't reach the Dev Mate server/);
+    reply('event: delta\ndata: {"text":"Hal"}\n\n');
+    await expect(streamChat({}, {})).rejects.toThrow(/connection dropped/);
+  });
+
+  it("still reports a stop as a stop", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new DOMException("stop", "AbortError"))));
+    await expect(streamChat({}, {})).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("tells the app when the session has ended", async () => {
+    const ended = vi.fn();
+    onSessionEnded(ended);
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ msg: "Your session expired." }, { status: 401 })));
+    await expect(streamChat({}, {})).rejects.toThrow(/expired/);
+    expect(ended).toHaveBeenCalledOnce();
+  });
+});
 
 describe("SSE parsing", () => {
   it("ignores heartbeat comments", () => {

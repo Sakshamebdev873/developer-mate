@@ -19,33 +19,55 @@
       const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/";
 
       const JS_WORKER = `
-        const fmt = (v) => {
-          if (typeof v === "string") return v;
-          if (v instanceof Error) return v.name + ": " + v.message;
+        // Shows values the way Node and browser consoles do. (JSON would turn NaN into null and drop undefined.)
+        const errorText = (e) => (e && e.name ? e.name + ": " + e.message : String(e));
+        const show = (v, parents) => {
+          if (typeof v === "string") return parents.length ? JSON.stringify(v) : v;
+          if (typeof v === "bigint") return v + "n";
           if (typeof v === "function") return "[Function " + (v.name || "anonymous") + "]";
-          if (typeof v === "undefined") return "undefined";
-          try {
-            const seen = new WeakSet();
-            const s = JSON.stringify(v, (k, x) => {
-              if (typeof x === "bigint") return x.toString() + "n";
-              if (x instanceof Map) return Object.fromEntries(x);
-              if (x instanceof Set) return [...x];
-              if (typeof x === "object" && x !== null) { if (seen.has(x)) return "[Circular]"; seen.add(x); }
-              return x;
-            });
-            return s === undefined ? String(v) : s;
-          } catch { return String(v); }
+          if (v === null || typeof v !== "object") return Object.is(v, -0) ? "-0" : String(v);
+          if (v instanceof Error) return errorText(v);
+          if (v instanceof Date) return isNaN(v) ? "Invalid Date" : v.toISOString();
+          if (v instanceof RegExp) return String(v);
+          if (parents.includes(v)) return "[Circular]";
+          if (parents.length > 5) return Array.isArray(v) ? "[Array]" : "[Object]";
+          const item = (x) => show(x, [...parents, v]);
+          const list = (name, items) => name + (items.length ? "{ " + items.join(", ") + " }" : "{}");
+          if (Array.isArray(v)) return "[" + Array.from(v, item).join(", ") + "]";
+          if (v instanceof Map) return list("Map(" + v.size + ") ", [...v].map(([k, x]) => item(k) + " => " + item(x)));
+          if (v instanceof Set) return list("Set(" + v.size + ") ", [...v].map(item));
+          const type = v.constructor && v.constructor.name;
+          return list(
+            type && type !== "Object" ? type + " " : "",
+            Object.keys(v).map((k) => (/^[\\w$]+$/.test(k) ? k : JSON.stringify(k)) + ": " + item(v[k]))
+          );
         };
+        const fmt = (v) => { try { return show(v, []); } catch { return String(v); } };
         const out = (type) => (...args) => postMessage({ type, text: args.map(fmt).join(" ") + "\\n" });
-        self.console = { log: out("stdout"), info: out("stdout"), debug: out("stdout"), table: out("stdout"), dir: out("stdout"),
-                         warn: out("stderr"), error: out("stderr") };
-        const report = (e) => postMessage({ type: "stderr", text: (e && e.name ? e.name + ": " + e.message : String(e)) + "\\n" });
+        const log = out("stdout"), warn = out("stderr");
+        const counts = {}, timers = {};
+        self.console = {
+          log, info: log, debug: log, table: log, dir: log, group: log, groupCollapsed: log, groupEnd() {}, clear() {},
+          warn, error: warn, trace: warn,
+          assert: (ok, ...args) => { if (!ok) warn("Assertion failed", ...args); },
+          count: (label = "default") => log(label + ": " + (counts[label] = (counts[label] || 0) + 1)),
+          countReset: (label = "default") => { delete counts[label]; },
+          time: (label = "default") => { timers[label] = performance.now(); },
+          timeEnd: (label = "default") => log(label + ": " + (performance.now() - timers[label]).toFixed(1) + " ms"),
+        };
+        const report = (e) => postMessage({ type: "stderr", text: errorText(e) + "\\n" });
 
         // Count pending timers, so a program that uses setTimeout finishes when its last timer has run.
         // setInterval never finishes on its own; the app's time limit stops it.
-        let pending = 0, finished = false;
-        const maybeDone = () => { if (finished && pending === 0) postMessage({ type: "done" }); };
+        let pending = 0, finished = false, ended = false, rejection = null;
         const realSetTimeout = setTimeout, realClearTimeout = clearTimeout;
+        const done = (error) => { if (!ended) { ended = true; postMessage({ type: "done", error }); } };
+        // Wait a moment first: promise callbacks (code after an await) may still have output, or start a timer.
+        const maybeDone = () => {
+          if (finished && pending === 0) realSetTimeout(() => { if (pending === 0) done(rejection); }, 10);
+        };
+        // An async function that fails without a catch. Without this it would look like "no output".
+        self.addEventListener("unhandledrejection", (e) => { e.preventDefault(); rejection = rejection || errorText(e.reason); });
         const live = new Set();
         self.setTimeout = (fn, ms, ...a) => {
           pending++;
@@ -65,7 +87,7 @@
             const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
             await new AsyncFunction(e.data)();
           } catch (err) {
-            postMessage({ type: "done", error: err && err.name ? err.name + ": " + err.message : String(err) });
+            done(errorText(err));
             return;
           }
           finished = true;
@@ -86,16 +108,28 @@
         self.onmessage = async (e) => {
           let py;
           try { py = await ready; } catch (err) { postMessage({ type: "done", loadFailed: true, error: "Couldn't load Python: " + err.message }); return; }
+          // Before "started", so a slow download doesn't count as the learner's code running. If it fails,
+          // the import itself raises the error.
+          try {
+            await py.loadPackagesFromImports(e.data, { messageCallback: (t) => /^Loading/.test(t) && postMessage({ type: "status", text: t }) });
+          } catch {}
           postMessage({ type: "started" });
-          py.setStdout({ batched: (t) => postMessage({ type: "stdout", text: t + "\\n" }) });
-          py.setStderr({ batched: (t) => postMessage({ type: "stderr", text: t + "\\n" }) });
+          // Not Pyodide's "batched" option: it holds back a last line without a newline until the next run.
+          const writer = (type) => {
+            const decoder = new TextDecoder();
+            return { write: (bytes) => { postMessage({ type, text: decoder.decode(bytes, { stream: true }) }); return bytes.length; } };
+          };
+          py.setStdout(writer("stdout"));
+          py.setStderr(writer("stderr"));
+          const flush = () => { try { py.runPython("import sys; sys.stdout.flush(); sys.stderr.flush()"); } catch {} };
           py.setStdin({ stdin: () => { throw new Error("input() isn't available here. Put the value in the code instead."); } });
           const ns = py.globals.get("dict")();
           try {
-            await py.loadPackagesFromImports(e.data);
             await py.runPythonAsync(e.data, { globals: ns });
+            flush();
             postMessage({ type: "done" });
           } catch (err) {
+            flush();
             postMessage({ type: "done", error: cleanTraceback(err.message) });
           } finally {
             ns.destroy();

@@ -18,7 +18,7 @@
   "description": "Dev Mate: AI coding mentor for beginners, powered by Gemini",
   "dependencies": {
     "@google/genai": "^3.8.0",
-    "bcrypt": "^5.1.1",
+    "bcrypt": "^6.0.0",
     "concurrently": "^9.1.2",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
@@ -28,7 +28,7 @@
     "helmet": "^8.3.0",
     "http-status-codes": "^2.3.0",
     "jose": "^6.3.0",
-    "mongoose": "^8.13.2",
+    "mongoose": "^9.13.6",
     "morgan": "^1.10.0",
     "nodemon": "^3.1.9"
   },
@@ -36,7 +36,7 @@
     "node": ">=22"
   },
   "devDependencies": {
-    "mongodb-memory-server": "^11.4.0",
+    "mongodb-memory-server": "^12.1.0",
     "supertest": "^7.3.2",
     "vitest": "^5.1.2"
   }

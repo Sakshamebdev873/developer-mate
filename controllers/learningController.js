@@ -6,14 +6,15 @@ import { UNDER_18_MSG } from "./authController.js";
 import { findOwnConversation, serializeRecap } from "./conversationController.js";
 import { describeGeminiError, generateExercise, generateRecap } from "../services/gemini.js";
 import { cleanConcept, knownConcepts, learningChats, listExercises, solvedAlone, summariseConcepts } from "../services/learning.js";
-import { recordTokens, takeMessage } from "../services/usage.js";
+import { recordTokens, returnMessage, takeMessage } from "../services/usage.js";
 
 // Exercises nobody verified (the tab was closed while checking) are cleared after this long.
 const UNVERIFIED_TTL_MS = 60 * 60 * 1000;
 const MAX_CODE_LENGTH = 10_000;
 
-const geminiFailure = (err, label, fallback) => {
+const geminiFailure = async (userId, err, label, fallback) => {
   console.error(`${label} failed:`, err.status ?? "", err.message);
+  if (userId && !err.blocked) await returnMessage(userId);
   return new AppError(err.status || err.blocked ? describeGeminiError(err) : fallback, 502);
 };
 
@@ -40,7 +41,7 @@ export const createRecap = async (req, res) => {
       known: await knownConcepts(req.userId),
     });
   } catch (err) {
-    throw geminiFailure(err, "Recap", "Dev Mate couldn't write a recap this time. Try again.");
+    throw await geminiFailure(req.userId, err, "Recap", "Dev Mate couldn't write a recap this time. Try again.");
   }
   const { usage, ...fields } = result;
   recordTokens(req.userId, usage);
@@ -114,7 +115,8 @@ export const createExercise = async (req, res) => {
   try {
     result = await generateExercise({ concept, language, profile: req.user.profile, avoid: earlier.map((e) => e.title) });
   } catch (err) {
-    throw geminiFailure(err, "Exercise", "Dev Mate couldn't write an exercise this time. Try again.");
+    // A replacement was free, so there is nothing to give back.
+    throw await geminiFailure(replaces ? null : req.userId, err, "Exercise", "Dev Mate couldn't write an exercise this time. Try again.");
   }
   recordTokens(req.userId, result.usage);
   if (!result.exercise) {

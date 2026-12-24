@@ -33,6 +33,10 @@ const THINKING_BY_MODE = { mentor: "LOW", explain: "MEDIUM", debug: "HIGH", revi
 const supportsThinkingLevel = (model) => !/^gemini-(1|2)\./.test(model);
 const thinkingFor = (model, level) => (supportsThinkingLevel(model) ? { thinkingConfig: { thinkingLevel: level } } : {});
 
+// Calls that aren't streamed have no Stop button, so they get a time limit (ms).
+const TITLE_TIMEOUT = 15_000;
+const JSON_TIMEOUT = 90_000;
+
 const readUsage = (meta) =>
   meta && {
     input: meta.promptTokenCount ?? 0,
@@ -44,7 +48,8 @@ const readUsage = (meta) =>
 /**
  * Streams a reply to the conversation so far.
  * Yields text chunks; stops early when `signal` aborts.
- * Fills `info.model` with the model version that answered and `info.usage` with token counts.
+ * Fills `info.model` with the model version that answered, `info.usage` with token counts, and
+ * `info.truncated` when Gemini stopped before the end (usually the output token limit).
  * Throws a BlockedError if Gemini refuses the message or cuts the reply off for safety.
  */
 export async function* streamReply({ messages, mode, helpLevel, profile, recurring, depth, strict, signal, info = {} }) {
@@ -73,6 +78,7 @@ export async function* streamReply({ messages, mode, helpLevel, profile, recurri
     if (text) yield text;
     const finish = chunk.candidates?.[0]?.finishReason;
     if (BLOCKED_FINISH.has(finish)) throw new BlockedError(finish);
+    if (finish && finish !== "STOP") info.truncated = true;
   }
 }
 
@@ -89,6 +95,7 @@ export async function generateTitle(firstMessage) {
         temperature: 0.3,
         // Thinking tokens share this limit on thinking models, so keep thinking minimal.
         maxOutputTokens: 60,
+        abortSignal: AbortSignal.timeout(TITLE_TIMEOUT),
         ...thinkingFor(env.gemini.titleModel, "MINIMAL"),
       },
     });
@@ -112,6 +119,7 @@ async function generateJson({ contents, system, schema, temperature = 0.4, think
       maxOutputTokens: env.gemini.maxOutputTokens,
       responseMimeType: "application/json",
       responseJsonSchema: schema,
+      abortSignal: AbortSignal.timeout(JSON_TIMEOUT),
       safetySettings: SAFETY_SETTINGS,
       ...thinkingFor(model, thinking),
     },

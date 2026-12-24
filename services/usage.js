@@ -2,7 +2,7 @@ import Usage, { today } from "../models/Usage.js";
 import { env } from "../config/env.js";
 import { AppError } from "../utils/errors.js";
 
-const upsert = { upsert: true, new: true, setDefaultsOnInsert: true };
+const upsert = { upsert: true, returnDocument: "after", setDefaultsOnInsert: true };
 
 /** How many messages the learner has left today, or null when there is no daily limit. */
 export async function remainingToday(userId) {
@@ -34,22 +34,39 @@ export async function takeMessage(userId) {
   }
 
   // Take a message only while under the limit, in one atomic step, so two tabs can't both take the last one.
-  try {
+  const take = async () => {
     const doc = await Usage.findOneAndUpdate(
       { user: userId, day, messages: { $lt: dailyMessages } },
       { $inc: { messages: 1 } },
       upsert
     );
     return Math.max(0, dailyMessages - doc.messages);
+  };
+  // A duplicate (user, day) means the filter didn't match and the upsert tried to insert. Either the
+  // limit is reached, or another request created today's record a moment ago: a second try tells which.
+  const isDuplicate = (err) => err?.code === 11000;
+  try {
+    return await take().catch((err) => (isDuplicate(err) ? take() : Promise.reject(err)));
   } catch (err) {
-    // The filter didn't match (limit reached), so the upsert tried to insert a duplicate (user, day).
-    if (err?.code === 11000) {
-      throw new AppError(
-        `You've used today's ${dailyMessages} messages. They reset at midnight UTC. Meanwhile, try the last fix yourself: that's where the learning happens.`,
-        429
-      );
-    }
-    throw err;
+    if (!isDuplicate(err)) throw err;
+    throw new AppError(
+      `You've used today's ${dailyMessages} messages. They reset at midnight UTC. Meanwhile, try the last fix yourself: that's where the learning happens.`,
+      429
+    );
+  }
+}
+
+/**
+ * Gives back a message taken for something Gemini then failed to write. Not for refusals, which are
+ * an answer. Returns the messages left today, or null with no limit. Never throws.
+ */
+export async function returnMessage(userId) {
+  try {
+    await Usage.updateOne({ user: userId, day: today(), messages: { $gt: 0 } }, { $inc: { messages: -1 } });
+    return (await remainingToday(userId)).remaining;
+  } catch (err) {
+    console.error("Couldn't give a message back:", err.message);
+    return null;
   }
 }
 
@@ -59,7 +76,8 @@ export async function recordTokens(userId, usage) {
   const inc = { inputTokens: usage.input ?? 0, outputTokens: (usage.output ?? 0) + (usage.thoughts ?? 0) };
   const day = today();
   await Promise.all([
-    Usage.updateOne({ user: userId, day }, { $inc: inc }, { upsert: true }),
+    // No upsert: takeMessage made the learner's record, and an account deleted mid-reply must stay deleted.
+    Usage.updateOne({ user: userId, day }, { $inc: inc }),
     Usage.updateOne({ user: null, day }, { $inc: inc }, { upsert: true }),
   ]).catch((err) => console.error("Couldn't record token usage:", err.message));
 }

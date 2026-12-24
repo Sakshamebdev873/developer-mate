@@ -9,6 +9,14 @@ import {
   tagLearnerCode,
 } from "../../services/prompt.js";
 
+describe("inline code written with three backticks", () => {
+  it("doesn't open a block that swallows the rest of the message", () => {
+    const text = "```x = 1```\nWhy does this\nnot print\nanything\nat all\nwhen I\nrun it\ntwice?";
+    expect(tagLearnerCode(text)).toBe(text);
+    expect(longestCodeBlock(text)).toBe(0);
+  });
+});
+
 describe("tagLearnerCode", () => {
   it("wraps fenced blocks and leaves the question outside", () => {
     const out = tagLearnerCode("Why does this fail?\n```py\nprint(x)\n```\nthanks");

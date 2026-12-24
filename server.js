@@ -12,9 +12,14 @@ const start = async () => {
     process.exit(1);
   }
 
-  const server = app.listen(env.port, () =>
-    console.log(`Dev Mate API on http://localhost:${env.port} (Gemini model: ${env.gemini.model})`)
-  );
+  // Express 5 also calls this when listening fails, for example because the port is taken.
+  const server = app.listen(env.port, (err) => {
+    if (err) {
+      console.error(`Couldn't listen on port ${env.port}: ${err.message}`);
+      process.exit(1);
+    }
+    console.log(`Dev Mate API on http://localhost:${env.port} (Gemini model: ${env.gemini.model})`);
+  });
 
   // On deploy the platform sends SIGTERM. Stop taking new connections, let replies that are
   // streaming finish (up to 25s), then close the database and exit.
